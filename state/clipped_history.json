@@ -2411,6 +2411,67 @@
       "source_duration": 482,
       "target_clip_count": 2,
       "remaining_clips": 0
+    },
+    {
+      "source_id": "6C-xmYnZ_Rc",
+      "clip_video_ids": [],
+      "youtube_post_ids": [],
+      "instagram_post_ids": [
+        "6b0ca6e6f88760fa1a457319",
+        "6b0ca8f0664c7784ca59e8ee",
+        "6b0caae62af6a8069f46e61a",
+        "6b0cac95f1e8ea7b87b1372b",
+        "6b0caea0cc81ae4e80085986",
+        "6b0cb075ca9947df7fd30f0a"
+      ],
+      "tiktok_post_ids": [],
+      "platform_post_ids": [
+        "6b0ca6e6f88760fa1a457319",
+        "6b0ca8f0664c7784ca59e8ee",
+        "6b0caae62af6a8069f46e61a",
+        "6b0cac95f1e8ea7b87b1372b",
+        "6b0caea0cc81ae4e80085986",
+        "6b0cb075ca9947df7fd30f0a"
+      ],
+      "clip_windows": [
+        {
+          "start": 2806.3,
+          "end": 2844.01,
+          "video_id": null
+        },
+        {
+          "start": 2383.127,
+          "end": 2419.457,
+          "video_id": null
+        },
+        {
+          "start": 2089.135,
+          "end": 2126.165,
+          "video_id": null
+        },
+        {
+          "start": 1600.662,
+          "end": 1622.752,
+          "video_id": null
+        },
+        {
+          "start": 0.0,
+          "end": 34.58,
+          "video_id": null
+        },
+        {
+          "start": 2662.72,
+          "end": 2685.65,
+          "video_id": null
+        }
+      ],
+      "source_title": "Drive Around Earth In Lamborghini, Keep It!",
+      "channel": "MrBeast",
+      "date": "2026-11-29",
+      "published_at": "2026-11-29T23:09:11.845673+00:00",
+      "source_duration": 2979,
+      "target_clip_count": 10,
+      "remaining_clips": 4
     }
   ],
   "attempted": [

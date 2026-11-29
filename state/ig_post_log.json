@@ -2857,6 +2857,138 @@
           "effects": "full"
         }
       }
+    },
+    {
+      "post_id": "6b0ca6e6f88760fa1a457319",
+      "posted_at": "2026-11-29T22:29:20.925238+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "01",
+        "hook": "Castle Finish Line: They Drove the World",
+        "hook_signal_score": 52,
+        "duration_sec": 37.71,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -10.9,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b0ca8f0664c7784ca59e8ee",
+      "posted_at": "2026-11-29T22:37:41.831565+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "02",
+        "hook": "Final Key Found: 'Oh My God' Moment",
+        "hook_signal_score": 50,
+        "duration_sec": 36.33,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -10.4,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b0caae62af6a8069f46e61a",
+      "posted_at": "2026-11-29T22:45:38.052315+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "03",
+        "hook": "Wrong Side of Road in India: Animal Crossing",
+        "hook_signal_score": 50,
+        "duration_sec": 37.03,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -10.5,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b0cac95f1e8ea7b87b1372b",
+      "posted_at": "2026-11-29T22:53:32.517844+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "04",
+        "hook": "X-Ray Results: 'Sit Down For This'",
+        "hook_signal_score": 35,
+        "duration_sec": 22.09,
+        "focus_mode": "speaker",
+        "hook_variant": "specific_claim",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -15.9,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b0caea0cc81ae4e80085986",
+      "posted_at": "2026-11-29T23:01:58.745060+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "05",
+        "hook": "Lamborghini Around World Challenge: Win It Free",
+        "hook_signal_score": 58,
+        "duration_sec": 34.58,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -8.6,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b0cb075ca9947df7fd30f0a",
+      "posted_at": "2026-11-29T23:09:11.840562+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "06",
+        "hook": "Biggest Livestream Giveaway Ever: $100K?",
+        "hook_signal_score": 51,
+        "duration_sec": 22.93,
+        "focus_mode": "speaker",
+        "hook_variant": "question",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -12.7,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
     }
   ]
 }
