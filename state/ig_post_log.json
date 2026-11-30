@@ -2467,7 +2467,7 @@
       "posted_at": "2026-11-20T22:32:26.132284+00:00",
       "style": "clean",
       "experiment": true,
-      "resolved": false,
+      "resolved": true,
       "context": {
         "clip": "01",
         "hook": "52 Seconds Left: Fly Up or Lose $42K - 'No Way!'",
@@ -2482,6 +2482,16 @@
           "music_volume": 0.0,
           "effects": "full"
         }
+      },
+      "result": {
+        "views": null,
+        "engagement_rate": null,
+        "baseline_views_avg": 0.0,
+        "baseline_engagement_avg": 0.0,
+        "views_delta": null,
+        "engagement_delta": null,
+        "baseline_n": 6,
+        "win": false
       }
     },
     {
@@ -2687,7 +2697,7 @@
       "posted_at": "2026-11-24T02:43:29.605936+00:00",
       "style": "hormozi",
       "experiment": true,
-      "resolved": false,
+      "resolved": true,
       "context": {
         "clip": "01",
         "hook": "Dirtiest Beach Before/After: 60,000 lbs in 4 Days",
@@ -2702,6 +2712,16 @@
           "music_volume": 0.0,
           "effects": "full"
         }
+      },
+      "result": {
+        "views": null,
+        "engagement_rate": null,
+        "baseline_views_avg": 0.0,
+        "baseline_engagement_avg": 0.0,
+        "views_delta": null,
+        "engagement_delta": null,
+        "baseline_n": 6,
+        "win": false
       }
     },
     {
