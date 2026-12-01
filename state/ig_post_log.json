@@ -3009,6 +3009,94 @@
           "effects": "full"
         }
       }
+    },
+    {
+      "post_id": "6b0e67d15a457f097926a3a0",
+      "posted_at": "2026-12-01T06:24:13.557952+00:00",
+      "style": "brand",
+      "experiment": true,
+      "resolved": false,
+      "context": {
+        "clip": "01",
+        "hook": "One of y'all got to survive 10 seconds to win 10 grand.",
+        "hook_signal_score": 66,
+        "duration_sec": 40.17,
+        "focus_mode": "speaker",
+        "hook_variant": "specific_claim",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -9.9,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b0e69c84cfd92391c3455ea",
+      "posted_at": "2026-12-01T06:32:25.391903+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "02",
+        "hook": "Thousands Cheer Final Leg of Lamborghini World Challenge",
+        "hook_signal_score": 43,
+        "duration_sec": 27.73,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -10.1,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b0e6bc81d4880539a9e4a81",
+      "posted_at": "2026-12-01T06:40:59.268010+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "03",
+        "hook": "We're Literally Shipping the Lamborghini to China Now",
+        "hook_signal_score": 60,
+        "duration_sec": 37.33,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -11.3,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b0e6d9426ab6a0f6a0cca1e",
+      "posted_at": "2026-12-01T06:48:47.852776+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "04",
+        "hook": "I Just Put a Dent in the Lamborghini, Bro",
+        "hook_signal_score": 35,
+        "duration_sec": 23.89,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -9.6,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
     }
   ]
 }

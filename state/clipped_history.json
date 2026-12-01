@@ -2428,7 +2428,11 @@
         "6b0caae62af6a8069f46e61a",
         "6b0cac95f1e8ea7b87b1372b",
         "6b0caea0cc81ae4e80085986",
-        "6b0cb075ca9947df7fd30f0a"
+        "6b0cb075ca9947df7fd30f0a",
+        "6b0e67d15a457f097926a3a0",
+        "6b0e69c84cfd92391c3455ea",
+        "6b0e6bc81d4880539a9e4a81",
+        "6b0e6d9426ab6a0f6a0cca1e"
       ],
       "tiktok_post_ids": [],
       "platform_post_ids": [
@@ -2437,47 +2441,65 @@
         "6b0caae62af6a8069f46e61a",
         "6b0cac95f1e8ea7b87b1372b",
         "6b0caea0cc81ae4e80085986",
-        "6b0cb075ca9947df7fd30f0a"
+        "6b0cb075ca9947df7fd30f0a",
+        "6b0e67d15a457f097926a3a0",
+        "6b0e69c84cfd92391c3455ea",
+        "6b0e6bc81d4880539a9e4a81",
+        "6b0e6d9426ab6a0f6a0cca1e"
       ],
       "clip_windows": [
         {
           "start": 2806.3,
-          "end": 2844.01,
-          "video_id": null
+          "end": 2844.01
         },
         {
           "start": 2383.127,
-          "end": 2419.457,
-          "video_id": null
+          "end": 2419.457
         },
         {
           "start": 2089.135,
-          "end": 2126.165,
-          "video_id": null
+          "end": 2126.165
         },
         {
           "start": 1600.662,
-          "end": 1622.752,
-          "video_id": null
+          "end": 1622.752
         },
         {
           "start": 0.0,
-          "end": 34.58,
-          "video_id": null
+          "end": 34.58
         },
         {
           "start": 2662.72,
-          "end": 2685.65,
+          "end": 2685.65
+        },
+        {
+          "start": 1055.836,
+          "end": 1096.006,
+          "video_id": null
+        },
+        {
+          "start": 2166.195,
+          "end": 2193.925,
+          "video_id": null
+        },
+        {
+          "start": 1197.729,
+          "end": 1235.059,
+          "video_id": null
+        },
+        {
+          "start": 1881.395,
+          "end": 1905.285,
           "video_id": null
         }
       ],
       "source_title": "Drive Around Earth In Lamborghini, Keep It!",
       "channel": "MrBeast",
-      "date": "2026-11-29",
-      "published_at": "2026-11-29T23:09:11.845673+00:00",
+      "date": "2026-12-01",
+      "published_at": "2026-12-01T06:48:47.860076+00:00",
       "source_duration": 2979,
       "target_clip_count": 10,
-      "remaining_clips": 4
+      "remaining_clips": 0
     }
   ],
   "attempted": [

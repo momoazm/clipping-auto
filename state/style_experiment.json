@@ -51,11 +51,15 @@
     {
       "week": "2026-W48",
       "style": "hormozi"
+    },
+    {
+      "week": "2026-W49",
+      "style": "brand"
     }
   ],
   "current": {
-    "week": "2026-W48",
-    "style": "hormozi",
+    "week": "2026-W49",
+    "style": "brand",
     "used": true
   }
 }
