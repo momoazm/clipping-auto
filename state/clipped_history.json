@@ -2500,6 +2500,46 @@
       "source_duration": 2979,
       "target_clip_count": 10,
       "remaining_clips": 0
+    },
+    {
+      "source_id": "uocETPj4Jx4",
+      "clip_video_ids": [],
+      "youtube_post_ids": [],
+      "instagram_post_ids": [
+        "6b101c3d1dce9bf21fc0e6e1",
+        "6b101e836d1d210f8096a0dc",
+        "6b10207b47f0c45798a6f770"
+      ],
+      "tiktok_post_ids": [],
+      "platform_post_ids": [
+        "6b101c3d1dce9bf21fc0e6e1",
+        "6b101e836d1d210f8096a0dc",
+        "6b10207b47f0c45798a6f770"
+      ],
+      "clip_windows": [
+        {
+          "start": 513.921,
+          "end": 558.491,
+          "video_id": null
+        },
+        {
+          "start": 658.967,
+          "end": 715.297,
+          "video_id": null
+        },
+        {
+          "start": 250.316,
+          "end": 284.666,
+          "video_id": null
+        }
+      ],
+      "source_title": "Extreme $500,000 Game Of Tag!",
+      "channel": "MrBeast",
+      "date": "2026-12-02",
+      "published_at": "2026-12-02T13:44:15.099386+00:00",
+      "source_duration": 753,
+      "target_clip_count": 3,
+      "remaining_clips": 0
     }
   ],
   "attempted": [

@@ -3097,6 +3097,72 @@
           "effects": "full"
         }
       }
+    },
+    {
+      "post_id": "6b101c3d1dce9bf21fc0e6e1",
+      "posted_at": "2026-12-02T13:26:23.171005+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "01",
+        "hook": "Lamborghini Trap: $500K Tag Winner Caught By Keys",
+        "hook_signal_score": 68,
+        "duration_sec": 44.57,
+        "focus_mode": "wide",
+        "hook_variant": "wide_context",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -15.0,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b101e836d1d210f8096a0dc",
+      "posted_at": "2026-12-02T13:36:21.683357+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "02",
+        "hook": "He Won $500,000 Cash In A Barrel - Final Tag Moment",
+        "hook_signal_score": 71,
+        "duration_sec": 56.33,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -14.3,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b10207b47f0c45798a6f770",
+      "posted_at": "2026-12-02T13:44:15.091071+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "03",
+        "hook": "Flipped Golf Cart Over Keys - $500K Game Chaos",
+        "hook_signal_score": 50,
+        "duration_sec": 34.35,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -16.8,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
     }
   ]
 }
