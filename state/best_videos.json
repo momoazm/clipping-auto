@@ -1,11 +1,11 @@
 {
   "_note": "Most successful video per platform workflow (YouTube / Instagram), auto-refreshed by tools/update_best_videos.py after each real run_daily pass. 'why_most_successful' is computed from the winner's metrics vs account medians -- see the tool docstring for the ranking rule.",
-  "updated_at": "2026-12-13T06:44:45.021066+00:00",
+  "updated_at": "2026-12-14T06:19:25.920620+00:00",
   "ranking_rule": "views desc, then engagement_rate desc, then recency",
   "platforms": {
     "youtube": {
       "account_id": "6a3e6cc19d9472faaef26347",
-      "posts_analyzed": 23,
+      "posts_analyzed": 21,
       "median_views": 0,
       "most_successful_video": {
         "id": "6aa9b0c43c729a717e0f551d",
@@ -31,7 +31,7 @@
     },
     "instagram": {
       "account_id": "6a3d7b8d9d9472faaee69b3b",
-      "posts_analyzed": 100,
+      "posts_analyzed": 98,
       "median_views": 154.5,
       "most_successful_video": {
         "id": "6ab81c784c7887349677ca3c",
