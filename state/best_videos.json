@@ -1,18 +1,18 @@
 {
   "_note": "Most successful video per platform workflow (YouTube / Instagram), auto-refreshed by tools/update_best_videos.py after each real run_daily pass. 'why_most_successful' is computed from the winner's metrics vs account medians -- see the tool docstring for the ranking rule.",
-  "updated_at": "2026-12-14T06:19:25.920620+00:00",
+  "updated_at": "2026-12-16T08:07:37.046145+00:00",
   "ranking_rule": "views desc, then engagement_rate desc, then recency",
   "platforms": {
     "youtube": {
       "account_id": "6a3e6cc19d9472faaef26347",
-      "posts_analyzed": 21,
+      "posts_analyzed": 17,
       "median_views": 0,
       "most_successful_video": {
-        "id": "6aa9b0c43c729a717e0f551d",
-        "url": "https://www.youtube.com/watch?v=N6ebbUebkas",
-        "title": "makes these little paper airplanes, and he's like, Boeing 747. Someone didn' #Shorts",
-        "published_at": "2026-09-15T19:34:54.000Z",
-        "views": 15,
+        "id": "6ab1acb36d6b2a1820699182",
+        "url": "https://www.youtube.com/watch?v=94QLmgfwpu4",
+        "title": "Wait... Is That a GIANT TOILET Pool?! 😱 #Shorts",
+        "published_at": "2026-09-21T20:34:27.000Z",
+        "views": 13,
         "likes": 0,
         "comments": 0,
         "shares": 0,
@@ -22,17 +22,16 @@
         "avg_watch_time_ms": 0,
         "retention_ratio": 0.0,
         "why_most_successful": [
-          "top views of all account posts (15; median is 0)",
-          "average watch time covers ~0% of the clip -- strong retention, the main distribution signal for Reels/Shorts",
-          "hook uses proven pattern(s): specific_number"
+          "top views of all account posts (13; median is 0)",
+          "average watch time covers ~0% of the clip -- strong retention, the main distribution signal for Reels/Shorts"
         ]
       },
-      "runner_up_url": "https://www.youtube.com/watch?v=94QLmgfwpu4"
+      "runner_up_url": "https://www.youtube.com/watch?v=0RikEgKYAmM"
     },
     "instagram": {
       "account_id": "6a3d7b8d9d9472faaee69b3b",
-      "posts_analyzed": 98,
-      "median_views": 154.5,
+      "posts_analyzed": 97,
+      "median_views": 155,
       "most_successful_video": {
         "id": "6ab81c784c7887349677ca3c",
         "url": "https://www.instagram.com/reel/DdwvCvMD6t_/",
@@ -48,9 +47,9 @@
         "avg_watch_time_ms": 20800,
         "retention_ratio": 0.594,
         "why_most_successful": [
-          "views 503 = 3.3x the account median (154.5)",
+          "views 503 = 3.2x the account median (155)",
           "average watch time covers ~59% of the clip -- strong retention, the main distribution signal for Reels/Shorts",
-          "engagement rate 1.79% at/above the account median (0.0%)",
+          "engagement rate 1.79% at/above the account median (0%)",
           "hook uses proven pattern(s): specific_number",
           "9 interactions (9 likes, 0 saves, 0 shares) signal quality to the algorithm"
         ]
