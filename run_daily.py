@@ -58,8 +58,8 @@ UNSAFE_TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# --- Zernio secret keys (passed as env vars by the workflow; in API.env for local runs) ---
-IG_ENABLED = bool(os.environ.get("ZERNIO_API")) and bool(os.environ.get("ZERNIO_INSTAGRAM_ID"))
+# --- Meta Graph secret keys (passed as env vars by the workflow; in API.env locally) ---
+IG_ENABLED = bool(os.environ.get("IG_ACCESS_TOKEN")) and bool(os.environ.get("IG_USER_ID"))
 TIKTOK_ENABLED = (
     bool(os.environ.get("TIKTOK_ACCESS_TOKEN")) or
     all(bool(os.environ.get(key)) for key in
@@ -166,7 +166,8 @@ def run_tool(script, *args):
         "build_sfx.py": 120,
         "host_public.py": 240,
         "upload_youtube.py": 300,
-        "upload_instagram.py": 300,
+        # Must outlive upload_instagram's 420s Meta transcode poll + quota/permalink calls.
+        "upload_instagram.py": 780,
         "upload_tiktok.py": 300,
         # C6 no-source alert: one small CallMeBot GET, well under a minute.
         "send_whatsapp.py": 60,
@@ -329,7 +330,7 @@ def active_delivery_cooldown(platform, now=None):
 
 
 def note_rate_limit(summary_dict, platform, exc):
-    """Persist and expose a structured Zernio account cooldown."""
+    """Persist and expose a structured provider account cooldown."""
     metadata = _error_data(exc)
     if not metadata.get("rate_limited"):
         return
@@ -625,7 +626,7 @@ def attempt_instagram_upload(short_path, caption, clip_num, summary_dict, entry_
                               public_url=None, style=None, experiment=False):
     """Publish to the pinned Instagram account and return whether it was confirmed uploaded."""
     if not IG_ENABLED:
-        detail = "ZERNIO_API/ZERNIO_INSTAGRAM_ID not configured"
+        detail = "IG_ACCESS_TOKEN/IG_USER_ID not configured"
         log(f"clip {clip_num}: Instagram upload skipped ({detail})")
         entry_dict["instagram_error"] = detail
         summary_dict.setdefault("instagram_errors", []).append({"clip": clip_num, "error": detail})
@@ -634,17 +635,29 @@ def attempt_instagram_upload(short_path, caption, clip_num, summary_dict, entry_
     def publish(url):
         return run_tool("upload_instagram.py", "--video-url", url, "--caption", caption, "--confirm")
 
-    def is_media_format_reject(exc):
+    def _err_text(exc):
         text = str(exc).lower()
         metadata = _error_data(exc)
         if metadata:
             text += " " + json.dumps(metadata, ensure_ascii=True).lower()
-        return any(marker in text for marker in ("re-export", "h.264", "aac audio", "user_content"))
+        return text
+
+    def is_media_format_reject(exc):
+        return any(marker in _err_text(exc)
+                   for marker in ("re-export", "h.264", "aac audio", "user_content"))
+
+    def is_transcode_failure(exc):
+        # Meta rejected the hosted URL/container processing, not the pixels:
+        # re-hosting the same mp4 elsewhere is the fix (ranking-shorts lesson).
+        return any(marker in _err_text(exc) for marker in (
+            "progressive_video_not_ready", "mediainfoextraction",
+            "media info extraction", "could not be processed",
+            "container error", "transcod"))
 
     try:
-        # Zernio needs a PUBLIC url, not a local file path. Reuse the URL already accepted by
+        # Meta needs a PUBLIC url, not a local file path. Reuse the URL already accepted by
         # YouTube when available: hosting the same MP4 a second time can switch providers and
-        # hand Instagram a URL that Zernio cannot fetch (for example tmpfiles' /dl/ fallback).
+        # hand Instagram a URL Meta cannot fetch (for example tmpfiles' /dl/ fallback).
         if public_url is None:
             host = run_tool("host_public.py", "--video", short_path)
             public_url = host["url"]
@@ -652,18 +665,26 @@ def attempt_instagram_upload(short_path, caption, clip_num, summary_dict, entry_
         try:
             ig = publish(public_url)
         except Exception as first_err:
-            if not is_media_format_reject(first_err):
+            if is_transcode_failure(first_err) and not is_media_format_reject(first_err):
+                log(f"clip {clip_num}: IG transcoder rejected hosted URL; "
+                    f"re-hosting + one retry: {first_err}")
+                host = run_tool("host_public.py", "--video", short_path,
+                                "--exclude", "uguu")
+                ig = publish(host["url"])
+                entry_dict["instagram_rehost_retry"] = True
+            elif not is_media_format_reject(first_err):
                 raise
+            else:
             # The local artifact already passed the strict H.264/AAC contract, so the
             # refusal is about the hosted bytes: re-encode once and publish from a
-            # freshly hosted URL instead of Zernio retrying the copy it already has.
-            log(f"clip {clip_num}: IG rejected media format; re-encode + re-host for one "
-                f"retry: {first_err}")
-            reencoded = str(TMP / f"short_{clip_num}_ig_reupload.mp4")
-            run_tool("prepare_upload_media.py", "--input", short_path, "--output", reencoded)
-            fresh = run_tool("host_public.py", "--video", reencoded)
-            ig = publish(fresh["url"])
-            entry_dict["instagram_format_retry"] = True
+            # freshly hosted URL instead of Meta retrying the copy it already has.
+                log(f"clip {clip_num}: IG rejected media format; re-encode + re-host for one "
+                    f"retry: {first_err}")
+                reencoded = str(TMP / f"short_{clip_num}_ig_reupload.mp4")
+                run_tool("prepare_upload_media.py", "--input", short_path, "--output", reencoded)
+                fresh = run_tool("host_public.py", "--video", reencoded)
+                ig = publish(fresh["url"])
+                entry_dict["instagram_format_retry"] = True
         finally:
             if reencoded and not KEEP_RENDERED_CLIPS:
                 purge_files(reencoded)
@@ -702,6 +723,9 @@ def attempt_instagram_upload(short_path, caption, clip_num, summary_dict, entry_
                 if metadata.get(key) not in (None, "", {})
             }
         summary_dict.setdefault("instagram_errors", []).append({"clip": clip_num, "error": str(e)})
+        if metadata.get("account_level"):
+            # Token/permission/quota failure: every remaining clip fails identically.
+            summary_dict["instagram_account_blocked"] = str(e)[:300]
         return False
 
 

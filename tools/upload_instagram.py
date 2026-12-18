@@ -1,260 +1,229 @@
-"""Publish a finished Short to Instagram as a Reel -- via Zernio (zernio.com), not Meta's Graph
-API directly.
+"""Publish a finished Short to Instagram as a Reel via Meta's Graph API directly.
 
-Why Zernio instead of our own Meta app: posting through your OWN Facebook App requires either
-(a) Advanced Access via Meta App Review + Business Verification (real registered-business
-documents Moemen doesn't have), or (b) staying in Development Mode with the posting account
-added as an App Tester/Admin -- and even then a System User token (Business Manager construct)
-still hits the same Advanced Access wall. Zernio already completed App Review and Business
-Verification under THEIR app; you authorize via a normal "Continue with Facebook" OAuth consent
-screen on zernio.com, and Zernio's API takes it from there. Free tier covers this project's
-volume (first 2 connected accounts, unlimited posts).
+Route: Instagram API with Facebook Login (Meta Business). The Instagram professional
+account is linked to a Facebook Page in Moemen's business portfolio; IG_ACCESS_TOKEN is
+that Page's access token (derived from a long-lived user token, so it has no fixed
+expiry and needs no daily refresh), and IG_USER_ID is the Instagram professional
+account id linked to the Page. No Zernio, no agent in the loop: GitHub Actions runs
+this on schedule.
 
-SAFETY GATE: refuses to publish without --confirm (dry-run preview otherwise). Irreversible.
+Flow (Meta content publishing): check publishing quota -> create a REELS media
+container from a PUBLIC video_url (host_public.py) -> poll status_code until
+FINISHED -> media_publish. Containers expire after 24h unpublished.
 
-AUTH/SETUP:
-  * ZERNIO_API in API.env (the GitHub secret name already wired into this repo's workflow).
-  * ZERNIO_INSTAGRAM_ID -- the Zernio-internal id for the connected Instagram account (NOT the
-    same as a Meta IG user id; fetched once via GET /v1/accounts after connecting in Zernio's
-    dashboard).
-
-Instagram still fetches the video from a PUBLIC url (Zernio just proxies the same Graph API
-container-create/poll/publish flow under the hood) -- pass --video-url (host_public.py).
+SAFETY GATE: refuses to publish without --confirm (dry-run preview otherwise).
 
 Usage:
     python tools/upload_instagram.py --video-url https://... --caption "..." [--confirm]
+    python tools/upload_instagram.py --check        # non-posting account/quota probe
 
-Prints JSON: dry run -> {"status":"preview",...}; real -> {"status":"uploaded","post_id",...}.
+Prints JSON: preview -> {"status":"preview",...}; check -> {"status":"verified",...};
+real -> {"status":"uploaded","post_id","media_id","permalink",...}.
+Failures print {"error": <full Meta detail>, "account_level": bool, ...} and exit 1.
+account_level=true means every remaining item would fail the same way (bad/expired
+token, missing permission, publishing quota) -- callers must stop the batch.
 """
 import argparse
 import json
 import os
 import time
-import uuid
 
 from _common import load_env, emit, fail
 
-ZERNIO_API = "https://zernio.com/api/v1"
+GRAPH = "https://graph.facebook.com"
+DEFAULT_VERSION = "v25.0"
+
+# Meta error codes that will fail identically for every remaining item in a batch:
+# 190 token invalid/expired/revoked, 10/200 permission, 9/2207042 publishing limit,
+# 4/17/32/613 rate limits, 100 with account/permission wording handled by text below.
+ACCOUNT_LEVEL_CODES = {190, 10, 200, 9, 4, 17, 32, 613}
+ACCOUNT_LEVEL_MARKERS = (
+    "access token", "session has expired", "permission", "not authorized",
+    "publishing limit", "rate limit", "too many calls", "account is not",
+    "instagram_business_account", "does not have permission",
+)
 
 
-def _platform_entry(post):
-    for entry in (post or {}).get("platforms", []):
-        if entry.get("platform") == "instagram":
-            return entry
-    return {}
+class MetaError(Exception):
+    def __init__(self, message, *, status_code=None, code=None, subcode=None,
+                 account_level=False, ambiguous=False):
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.subcode = subcode
+        self.account_level = account_level
+        self.ambiguous = ambiguous
 
 
-def _platform_detail(entry):
-    details = {key: entry.get(key) for key in ("error", "code", "message", "platformError")
-               if entry.get(key) not in (None, "", {})}
-    if not details:
-        return "provider returned no Instagram error detail"
-    return json.dumps(details, ensure_ascii=True, separators=(",", ":"))[:600]
+def _version():
+    return (os.environ.get("IG_GRAPH_VERSION") or DEFAULT_VERSION).strip().strip("/")
 
 
-def retry_post(post_id, api_key, max_tries=3):
-    """Retry only failed platforms on the existing Zernio post."""
+def _is_account_level(code, subcode, message):
+    if code in ACCOUNT_LEVEL_CODES or subcode == 2207042:
+        return True
+    low = str(message or "").lower()
+    return code in (100, 190) and any(m in low for m in ACCOUNT_LEVEL_MARKERS)
+
+
+def _request(method, path, token, *, params=None, data=None, timeout=60):
+    """One Graph call. Raises MetaError with Meta's full error detail preserved."""
     import httpx
-    backoff, last = 10, None
-    url = f"{ZERNIO_API}/posts/{post_id}/retry"
-    for attempt in range(max_tries):
-        try:
-            response = httpx.post(url, headers={"Authorization": f"Bearer {api_key}"}, timeout=60)
-            try:
-                body = response.json()
-            except Exception:
-                body = {}
-        except Exception as exc:
-            last = str(exc)
-            if attempt < max_tries - 1:
-                time.sleep(min(backoff, 120)); backoff *= 2
-            continue
-        raw = response.text[:320]
-        if response.status_code == 429 or response.status_code >= 500:
-            last = f"HTTP {response.status_code}: {raw}"
-            if attempt < max_tries - 1:
-                retry_after = response.headers.get("Retry-After", "")
-                wait = int(retry_after) if retry_after.isdigit() else backoff
-                time.sleep(min(wait, 120)); backoff *= 2
-            continue
-        if response.status_code >= 400:
-            return None, f"Zernio post retry failed HTTP {response.status_code}: {raw}"
-        post = body.get("post") or body.get("existingPost") if isinstance(body, dict) else None
-        if isinstance(post, dict):
-            return post, None
-        return None, f"Zernio post retry returned no post: {raw}"
-    return None, f"Zernio post retry failed after {max_tries} tries ({last})"
+    url = f"{GRAPH}/{_version()}/{path.lstrip('/')}"
+    try:
+        response = httpx.request(
+            method, url, params=params or {}, data=data or {},
+            headers={"Authorization": f"Bearer {token}"}, timeout=timeout)
+    except Exception as exc:
+        raise MetaError(f"Meta Graph request failed ({method} {path}): {exc}",
+                        ambiguous=True) from exc
+    try:
+        body = response.json()
+    except Exception:
+        body = {}
+    if response.status_code >= 400 or (isinstance(body, dict) and body.get("error")):
+        err = (body or {}).get("error") or {}
+        message = err.get("message") or response.text[:400] or "request rejected"
+        code, subcode = err.get("code"), err.get("error_subcode")
+        detail = f"Meta Graph HTTP {response.status_code} code={code} subcode={subcode}: {message}"
+        if err.get("error_user_msg"):
+            detail += f" | {err['error_user_msg']}"
+        raise MetaError(detail, status_code=response.status_code, code=code,
+                        subcode=subcode,
+                        account_level=_is_account_level(code, subcode, message))
+    return body if isinstance(body, dict) else {}
 
 
-def create_post(payload, api_key, max_tries=5):
-    """Create a Zernio post with bounded transient retries and structured errors.
+def check_account(token, ig_user_id):
+    """Non-posting probe: token reaches the expected account + quota headroom."""
+    me = _request("GET", ig_user_id, token, params={"fields": "id,username"})
+    quota = {}
+    try:
+        raw = _request("GET", f"{ig_user_id}/content_publishing_limit", token,
+                       params={"fields": "quota_usage,config"})
+        rows = raw.get("data") or []
+        if rows and isinstance(rows[0], dict):
+            quota = {"quota_usage": rows[0].get("quota_usage"),
+                     "quota_total": (rows[0].get("config") or {}).get("quota_total")}
+    except MetaError:
+        quota = {"quota_usage": None, "quota_total": None}
+    return {"username": me.get("username"), **quota}
 
-    A provider response that explicitly rate-limits the connected account is not transient:
-    retrying it for several minutes only creates noise and can extend the cooldown. A duplicate
-    response is also safe to treat as delivered when Zernio gives us the existing post id.
-    """
-    import httpx
-    backoff = 10
-    last = None
-    request_id = str(uuid.uuid4())
-    for attempt in range(max_tries):
-        try:
-            r = httpx.post(f"{ZERNIO_API}/posts", json=payload,
-                           headers={"Authorization": f"Bearer {api_key}",
-                                    "x-request-id": request_id}, timeout=60)
-            try:
-                body = r.json()
-            except Exception:
-                body = {}
-            details = body.get("details") if isinstance(body, dict) else {}
-            details = details if isinstance(details, dict) else {}
 
-            if r.status_code == 429:
-                message = body.get("error") if isinstance(body, dict) else None
-                return None, f"Zernio HTTP 429: {message or 'account temporarily rate-limited'}", {
-                    "rate_limited": True,
-                    "status_code": 429,
-                    "rate_limited_until": details.get("rateLimitedUntil"),
-                }
+def publish_reel(token, ig_user_id, video_url, caption, poll_timeout):
+    quota = check_account(token, ig_user_id)
+    usage, total = quota.get("quota_usage"), quota.get("quota_total")
+    if isinstance(usage, int) and isinstance(total, int) and total and usage >= total:
+        raise MetaError(
+            f"Instagram publishing quota exhausted ({usage}/{total} in rolling 24h); "
+            "wait for the window to roll", code=9, subcode=2207042, account_level=True)
 
-            # Account/plan/auth errors are permanent for this run. Retrying a 403 five times
-            # only delayed the workflow and hid the actionable response body in the old code.
-            if r.status_code == 409:
-                message = body.get("error") if isinstance(body, dict) else None
-                return None, f"Zernio HTTP 409: {message or 'duplicate content'}", {
-                    "duplicate": True,
-                    "status_code": 409,
-                    "existing_post_id": details.get("existingPostId"),
-                }
-            if 400 <= r.status_code < 500:
-                body = r.text[:320].strip()
-                return None, f"Zernio HTTP {r.status_code}: {body or 'request rejected'}", {}
-            if r.status_code >= 500:
-                last = f"HTTP {r.status_code}: {r.text[:200]}"
-                retry_after = (r.headers.get("Retry-After") or "").strip()
-                if attempt < max_tries - 1:
-                    time.sleep(min(120, int(retry_after) if retry_after.isdigit() else backoff))
-                    backoff *= 2
-                    continue
-            r.raise_for_status()
-            return (body.get("post") or body.get("existingPost") or {}) if isinstance(body, dict) else {}, None, {}
-        except Exception as exc:
-            last = str(exc)
-            if attempt < max_tries - 1:
-                time.sleep(min(120, backoff))
-                backoff *= 2
-                continue
+    container = _request("POST", f"{ig_user_id}/media", token, data={
+        "media_type": "REELS",
+        "video_url": video_url,
+        "caption": caption or "",
+        "share_to_feed": "true",
+    })
+    container_id = container.get("id")
+    if not container_id:
+        raise MetaError(f"Meta container create returned no id: {str(container)[:300]}",
+                        ambiguous=True)
+
+    # Poll transcode. 420s default: Instagram's first transcode can fail and
+    # self-retry for minutes; a 180s ceiling declared real posts dead (2026-09/10).
+    deadline = time.time() + max(30, int(poll_timeout))
+    status, status_detail = None, None
+    while time.time() < deadline:
+        info = _request("GET", container_id, token,
+                        params={"fields": "status_code,status"}, timeout=30)
+        status, status_detail = info.get("status_code"), info.get("status")
+        if status == "FINISHED":
             break
-    return None, f"Zernio post create failed after {max_tries} tries ({last})", {}
+        if status in ("ERROR", "EXPIRED"):
+            raise MetaError(
+                f"Instagram container {status.lower()}: {status_detail or 'no detail'} "
+                f"(container_id={container_id})")
+        time.sleep(10)
+    else:
+        raise MetaError(
+            f"Instagram container still {status or 'unknown'} after {poll_timeout}s "
+            f"(container_id={container_id}; detail={status_detail})", ambiguous=True)
+
+    published = _request("POST", f"{ig_user_id}/media_publish", token,
+                         data={"creation_id": container_id})
+    media_id = published.get("id")
+    if not media_id:
+        raise MetaError(f"Meta media_publish returned no id: {str(published)[:300]}",
+                        ambiguous=True)
+    permalink = None
+    try:
+        info = _request("GET", media_id, token, params={"fields": "permalink"}, timeout=30)
+        permalink = info.get("permalink")
+    except MetaError:
+        pass
+    return media_id, permalink, container_id
+
+
+def build_parser():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--video-url", default="", help="PUBLIC https url to the mp4 (host_public.py)")
+    parser.add_argument("--caption", default="", help="Caption incl. hashtags")
+    parser.add_argument("--confirm", action="store_true", help="Required to actually publish.")
+    parser.add_argument("--check", action="store_true",
+                        help="Non-posting probe: verify token/account/quota and exit.")
+    parser.add_argument("--poll-timeout", type=int, default=420,
+                        help="Seconds to wait for Instagram transcode (420 = learned ceiling).")
+    return parser
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--video-url", required=True, help="PUBLIC https url to the mp4 (host_public.py)")
-    parser.add_argument("--caption", default="", help="Caption incl. hashtags")
-    parser.add_argument("--confirm", action="store_true", help="Required to actually publish.")
-    parser.add_argument("--poll-timeout", type=int, default=180)
-    args = parser.parse_args()
-
+    args = build_parser().parse_args()
     load_env()
-    api_key = (os.environ.get("ZERNIO_API") or os.environ.get("ZERNIO_API_KEY") or "").strip()
-    account_id = os.environ.get("ZERNIO_INSTAGRAM_ID", "").strip()
-    if not api_key:
-        fail("ZERNIO_API not set in API.env. Sign up free at zernio.com and grab it from "
-             "Settings -> API Keys.")
+    if not args.check and args.video_url and not args.confirm:
+        emit({"status": "preview", "would_upload": True, "platform": "instagram",
+              "via": "meta_graph", "video_url": args.video_url, "caption": args.caption,
+              "note": "DRY RUN. Re-run with --confirm to publish."})
         return
-    if not account_id:
-        fail("ZERNIO_INSTAGRAM_ID not set in API.env. After connecting the Instagram account "
-             "in Zernio's dashboard, fetch it via GET /v1/accounts.")
+    token = os.environ.get("IG_ACCESS_TOKEN", "").strip()
+    ig_user_id = os.environ.get("IG_USER_ID", "").strip()
+    if not token or not ig_user_id:
+        fail("IG_ACCESS_TOKEN/IG_USER_ID not configured (Meta Business Page token + "
+             "Instagram professional account id; see INSTAGRAM-DIRECT-SETUP.md)",
+             platform="instagram", account_level=True)
         return
 
-    payload = {
-        "content": args.caption,
-        "mediaItems": [{"type": "video", "url": args.video_url}],
-        "platforms": [{
-            "platform": "instagram",
-            "accountId": account_id,
-            "platformSpecificData": {"contentType": "reels", "shareToFeed": True},
-        }],
-        "publishNow": True,
-    }
+    if args.check:
+        try:
+            info = check_account(token, ig_user_id)
+        except MetaError as exc:
+            fail(str(exc), platform="instagram", account_level=exc.account_level,
+                 error_code=exc.code, error_subcode=exc.subcode)
+            return
+        emit({"status": "verified", "platform": "instagram", "via": "meta_graph",
+              "username": info.get("username"), "quota_usage": info.get("quota_usage"),
+              "quota_total": info.get("quota_total")})
+        return
 
+    if not args.video_url:
+        fail("--video-url is required to publish", platform="instagram")
+        return
     if not args.confirm:
-        emit({
-            "status": "preview", "would_upload": True, "platform": "instagram",
-            "via": "zernio", "account_id": account_id,
-            "video_url": args.video_url, "caption": args.caption,
-            "note": "DRY RUN. Re-run with --confirm to publish.",
-        })
+        emit({"status": "preview", "would_upload": True, "platform": "instagram",
+              "via": "meta_graph", "video_url": args.video_url, "caption": args.caption,
+              "note": "DRY RUN. Re-run with --confirm to publish."})
         return
 
-    import httpx
-
-    post, create_error, create_meta = create_post(payload, api_key)
-    if create_error:
-        if create_meta.get("duplicate") and create_meta.get("existing_post_id"):
-            emit({"status": "already_published", "platform": "instagram", "via": "zernio",
-                  "post_id": create_meta["existing_post_id"], "duplicate": True})
-            return
-        if create_meta.get("rate_limited"):
-            fail(create_error, platform="instagram", status_code=create_meta.get("status_code"),
-                 rate_limited=True, rate_limited_until=create_meta.get("rate_limited_until"))
-            return
-        fail(create_error)
+    try:
+        media_id, permalink, container_id = publish_reel(
+            token, ig_user_id, args.video_url, args.caption, args.poll_timeout)
+    except MetaError as exc:
+        fail(str(exc), platform="instagram", account_level=exc.account_level,
+             error_code=exc.code, error_subcode=exc.subcode, ambiguous=exc.ambiguous,
+             rate_limited=exc.subcode == 2207042 or exc.code in (4, 17, 32, 613))
         return
-
-    post_id = post.get("_id")
-    if not post_id:
-        fail(f"Zernio post create returned no post id: {post}")
-        return
-
-    entry = _platform_entry(post)
-    status = entry.get("status") or post.get("status")
-
-    # publishNow:true is meant to include the URL immediately, but Instagram-side processing
-    # (container transcode) can take up to ~2 min -- poll the same way the old direct-Graph-API
-    # version did if it isn't done yet.
-    poll_error = None
-    retry_attempted = False
-    retry_error = None
-
-    def poll_until_terminal():
-        nonlocal post, entry, status, poll_error
-        deadline = time.time() + args.poll_timeout
-        while status not in ("published", "failed", "error", "partial") and time.time() < deadline:
-            time.sleep(5)
-            try:
-                s = httpx.get(f"{ZERNIO_API}/posts/{post_id}",
-                              headers={"Authorization": f"Bearer {api_key}"}, timeout=30)
-                s.raise_for_status()
-                body = s.json()
-                post = body.get("post", post) if isinstance(body, dict) else post
-                entry = _platform_entry(post)
-                status = entry.get("status") or post.get("status")
-            except Exception as exc:
-                poll_error = str(exc)
-
-    poll_until_terminal()
-    if status in ("failed", "error", "partial"):
-        retry_attempted = True
-        retried, retry_error = retry_post(post_id, api_key)
-        if retried:
-            post = retried
-            entry = _platform_entry(post)
-            status = entry.get("status") or post.get("status")
-            poll_until_terminal()
-
-    if status not in ("published",):
-        detail = f"Zernio publish did not complete (status={status}; {_platform_detail(entry)})."
-        if retry_error:
-            detail += f" Retry attempt: {retry_error}"
-        fail(detail, post_id=post_id, platform_status=entry, poll_error=poll_error,
-             retry_attempted=retry_attempted,
-             ambiguous=status not in ("failed", "error", "partial"))
-        return
-
-    emit({"status": "uploaded", "platform": "instagram", "via": "zernio",
-          "post_id": post_id, "media_url": entry.get("platformPostUrl")})
+    emit({"status": "uploaded", "platform": "instagram", "via": "meta_graph",
+          "post_id": media_id, "media_id": media_id, "container_id": container_id,
+          "media_url": permalink, "permalink": permalink})
 
 
 if __name__ == "__main__":
