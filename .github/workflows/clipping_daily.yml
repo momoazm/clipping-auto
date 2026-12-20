@@ -175,7 +175,8 @@ jobs:
           # shared legacy file and may contain another project's Zernio account.
           ZERNIO_API: ${{ secrets.ZERNIO_API }}
           ZERNIO_API_KEY: ${{ secrets.ZERNIO_API }}
-          ZERNIO_INSTAGRAM_ID: ${{ secrets.ZERNIO_INSTAGRAM_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+        IG_USER_ID: ${{ secrets.IG_USER_ID }}
           ZERNIO_YOUTUBE_ID: ${{ secrets.ZERNIO_YOUTUBE_ID }}
           TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
           TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
@@ -190,7 +191,7 @@ jobs:
                           'TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET'):
                   if os.environ.get(key):
                       f.write(f'{key}={os.environ[key]}\n')
-              for key in ('ZERNIO_API', 'ZERNIO_API_KEY', 'ZERNIO_INSTAGRAM_ID',
+              for key in ('ZERNIO_API', 'ZERNIO_API_KEY', 'IG_ACCESS_TOKEN', 'IG_USER_ID',
                           'ZERNIO_YOUTUBE_ID'):
                   if os.environ.get(key):
                       f.write(f'{key}={os.environ[key]}\n')
@@ -218,7 +219,8 @@ jobs:
         env:
           ZERNIO_API: ${{ secrets.ZERNIO_API }}
           ZERNIO_YOUTUBE_ID: ${{ secrets.ZERNIO_YOUTUBE_ID }}
-          ZERNIO_INSTAGRAM_ID: ${{ secrets.ZERNIO_INSTAGRAM_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+        IG_USER_ID: ${{ secrets.IG_USER_ID }}
           TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
           TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
           TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
@@ -288,7 +290,8 @@ jobs:
           IN_EXTRA_CLIPS: ${{ inputs.extra_clips }}
           # Zernio creds straight from their own secrets -- read via os.environ, never written to API.env
           ZERNIO_API: ${{ secrets.ZERNIO_API }}
-          ZERNIO_INSTAGRAM_ID: ${{ secrets.ZERNIO_INSTAGRAM_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+        IG_USER_ID: ${{ secrets.IG_USER_ID }}
           ZERNIO_YOUTUBE_ID: ${{ secrets.ZERNIO_YOUTUBE_ID }}
           TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
           TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
