@@ -1,0 +1,23 @@
+name: ig-check
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install check dependencies
+        run: pip install -q httpx python-dotenv
+      - name: Verify Instagram account (no posting)
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+        run: |
+          python tools/upload_instagram.py --check
+          python tools/verify_accounts.py --instagram "mrbeasteg" --require-ready
