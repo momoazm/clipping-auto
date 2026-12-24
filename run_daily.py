@@ -59,7 +59,7 @@ UNSAFE_TITLE_RE = re.compile(
 )
 
 # --- Meta Graph secret keys (passed as env vars by the workflow; in API.env locally) ---
-IG_ENABLED = bool(os.environ.get("IG_ACCESS_TOKEN")) and bool(os.environ.get("IG_USER_ID"))
+IG_ENABLED = bool(os.environ.get("BUFFER_API_KEY")) and bool(os.environ.get("BUFFER_CHANNEL_ID"))
 TIKTOK_ENABLED = (
     bool(os.environ.get("TIKTOK_ACCESS_TOKEN")) or
     all(bool(os.environ.get(key)) for key in
@@ -626,7 +626,7 @@ def attempt_instagram_upload(short_path, caption, clip_num, summary_dict, entry_
                               public_url=None, style=None, experiment=False):
     """Publish to the pinned Instagram account and return whether it was confirmed uploaded."""
     if not IG_ENABLED:
-        detail = "IG_ACCESS_TOKEN/IG_USER_ID not configured"
+        detail = "BUFFER_API_KEY/BUFFER_CHANNEL_ID not configured"
         log(f"clip {clip_num}: Instagram upload skipped ({detail})")
         entry_dict["instagram_error"] = detail
         summary_dict.setdefault("instagram_errors", []).append({"clip": clip_num, "error": detail})
