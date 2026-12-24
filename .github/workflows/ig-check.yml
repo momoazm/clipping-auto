@@ -16,8 +16,8 @@ jobs:
         run: pip install -q httpx python-dotenv
       - name: Verify Instagram account (no posting)
         env:
-          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
-          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_CHANNEL_ID: ${{ secrets.BUFFER_CHANNEL_ID }}
         run: |
           python tools/upload_instagram.py --check
           python tools/verify_accounts.py --instagram "mrbeasteg" --require-ready
