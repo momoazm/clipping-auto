@@ -3173,6 +3173,72 @@
           "effects": "full"
         }
       }
+    },
+    {
+      "post_id": "6b2d8b6f17c09749fe1faccc",
+      "posted_at": "2026-12-24T21:16:09.619364+00:00",
+      "style": "brand",
+      "experiment": true,
+      "resolved": false,
+      "context": {
+        "clip": "01",
+        "hook": "MrBeast Breaks Into Chandler's Dad's House To Rob It?!",
+        "hook_signal_score": 76,
+        "duration_sec": 32.16,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": "cinematic_tension.mp3",
+          "music_mode": "adaptive_ducked_bed",
+          "source_mean_volume_db": -23.5,
+          "music_volume": 0.09,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b2d8def799bc4be8f3ea3b2",
+      "posted_at": "2026-12-24T21:27:09.006476+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "02",
+        "hook": "Dad's Reaction To Coming Home And Finding His House Completely Empty!",
+        "hook_signal_score": 43,
+        "duration_sec": 46.379,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": "cinematic_tension.mp3",
+          "music_mode": "adaptive_ducked_bed",
+          "source_mean_volume_db": -23.2,
+          "music_volume": 0.09,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b2d906ebc1a406ff0c5bb61",
+      "posted_at": "2026-12-24T21:37:51.873149+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "03",
+        "hook": "Stealing A Working Toilet From A House As A Prank!",
+        "hook_signal_score": 60,
+        "duration_sec": 37.37,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": "cinematic_tension.mp3",
+          "music_mode": "adaptive_ducked_bed",
+          "source_mean_volume_db": -26.6,
+          "music_volume": 0.09,
+          "effects": "full"
+        }
+      }
     }
   ]
 }
