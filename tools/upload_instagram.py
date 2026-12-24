@@ -25,6 +25,7 @@ have landed: NEVER blind-retry (duplicate Reel risk); this script first
 searches recent Buffer posts for the channel+caption and adopts a match.
 """
 import argparse
+import base64
 import json
 import os
 import time
@@ -179,6 +180,71 @@ def upload_from_url(org_id, video_url, filename="reel.mp4"):
     raise last or BufferError("Buffer URL upload failed")
 
 
+def upload_file(org_id, path):
+    """Direct tus upload of local bytes to Buffer (phase 2).
+
+    Bypasses free public hosts entirely (catbox 412 etc. killed delivery
+    2026-12-24 run #755). Single request, <=100MB; safe to retry (no post
+    created yet). Asset may return processing -> poll like upload_from_url.
+    """
+    if not os.path.isfile(path):
+        raise BufferError(f"--video-file not found: {path}")
+    size = os.path.getsize(path)
+    if size <= 0:
+        raise BufferError(f"--video-file is empty: {path}")
+    if size > 100 * 1024 * 1024:
+        raise BufferError(
+            f"video {size/1048576:.1f}MB >100MB single-request tus limit; "
+            "re-encode smaller or use --video-url fallback")
+    meta = (f"filename {base64.b64encode(os.path.basename(path).encode()).decode()},"
+            f"organizationId {base64.b64encode(str(org_id).encode()).decode()}")
+    last = None
+    for attempt in range(3):
+        try:
+            with open(path, "rb") as fh:
+                r = httpx.post(f"{UPLOADS}/uploads", timeout=300, headers={
+                    "Authorization": f"Bearer {_key()}",
+                    "Tus-Resumable": "1.0.0",
+                    "Content-Type": "application/offset+octet-stream",
+                    "Upload-Length": str(size),
+                    "Upload-Metadata": meta},
+                    content=fh.read())
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            last = BufferError(f"Buffer file upload transport error: {exc}")
+            time.sleep(5 * (attempt + 1))
+            continue
+        if r.status_code == 429:
+            raise BufferError("Buffer upload rate limited",
+                              account_level=True, rate_limited=True)
+        if r.status_code >= 400:
+            raise BufferError(
+                f"Buffer file upload HTTP {r.status_code}: {r.text[:300]}")
+        try:
+            asset = r.json()
+        except ValueError:
+            raise BufferError(
+                f"Buffer file upload non-JSON reply: {r.text[:300]}")
+        wait, deadline = 5, time.time() + 180
+        while asset.get("status") == "processing":
+            if time.time() > deadline:
+                raise BufferError("Buffer asset still processing after 180s")
+            time.sleep(wait)
+            wait = min(wait * 2, 30)
+            data = gql(
+                """query GetAssets($org: OrganizationId!, $ids: [AssetId!]!) {
+                     assets(input: { organizationId: $org, ids: $ids }) {
+                       edges { node { id status type } } } }""",
+                {"org": org_id, "ids": [asset["id"]]})
+            nodes = [e["node"] for e in (data.get("assets") or {}).get("edges", [])]
+            if not nodes:
+                raise BufferError("Buffer asset vanished during processing")
+            asset = nodes[0]
+        if asset.get("status") != "ready":
+            raise BufferError(f"Buffer asset not ready: {asset.get('status')}")
+        return asset["id"]
+    raise last or BufferError("Buffer file upload failed")
+
+
 CREATE = """
 mutation CreatePost($input: CreatePostInput!) {
   createPost(input: $input) {
@@ -283,7 +349,10 @@ def publish(channel, asset_id, caption, *, content_type="reel",
 def build_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument("--video-url", default="",
-                        help="PUBLIC https url to the mp4 (host_public.py)")
+                        help="PUBLIC https url to the mp4 (fallback; host_public.py)")
+    parser.add_argument("--video-file", default="",
+                        help="Local mp4 path: direct tus upload to Buffer, "
+                             "no public host needed (preferred, <=100MB)")
     parser.add_argument("--caption", default="", help="Caption incl. hashtags")
     parser.add_argument("--confirm", action="store_true",
                         help="Required to actually publish.")
@@ -300,9 +369,10 @@ def build_parser():
 def main():
     args = build_parser().parse_args()
     load_env()
-    if not args.check and args.video_url and not args.confirm:
+    if not args.check and (args.video_url or args.video_file) and not args.confirm:
         emit({"status": "preview", "would_upload": True, "platform": "instagram",
-              "via": "buffer", "video_url": args.video_url, "caption": args.caption,
+              "via": "buffer", "video_url": args.video_url,
+              "video_file": args.video_file, "caption": args.caption,
               "note": "DRY RUN. Re-run with --confirm to publish."})
         return
 
@@ -317,18 +387,21 @@ def main():
         emit({"status": "verified", "platform": "instagram", "via": "buffer",
               **info})
         return
-    if not args.video_url:
-        fail("--video-url is required to publish", platform="instagram", via="buffer")
+    if not args.video_url and not args.video_file:
+        fail("--video-file or --video-url is required to publish",
+             platform="instagram", via="buffer")
         return
     if not args.confirm:
         emit({"status": "preview", "would_upload": True, "platform": "instagram",
               "via": "buffer", "video_url": args.video_url,
-              "caption": args.caption,
+              "video_file": args.video_file, "caption": args.caption,
               "note": "DRY RUN. Re-run with --confirm to publish."})
         return
     try:
         channel = resolve_channel(args.expected_username)
-        asset_id = upload_from_url(channel.get("organizationId"), args.video_url)
+        asset_id = (upload_file(channel.get("organizationId"), args.video_file)
+                    if args.video_file else
+                    upload_from_url(channel.get("organizationId"), args.video_url))
         post_id, permalink, container_id, adopted = publish(
             channel, asset_id, args.caption, poll_timeout=args.poll_timeout)
     except BufferError as exc:

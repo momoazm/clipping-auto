@@ -632,8 +632,10 @@ def attempt_instagram_upload(short_path, caption, clip_num, summary_dict, entry_
         summary_dict.setdefault("instagram_errors", []).append({"clip": clip_num, "error": detail})
         return False
 
-    def publish(url):
-        return run_tool("upload_instagram.py", "--video-url", url, "--caption", caption, "--confirm")
+    def publish(path):
+        # Direct local-bytes upload to Buffer; no public host in IG path.
+        return run_tool("upload_instagram.py", "--video-file", path,
+                        "--caption", caption, "--confirm")
 
     def _err_text(exc):
         text = str(exc).lower()
@@ -655,35 +657,25 @@ def attempt_instagram_upload(short_path, caption, clip_num, summary_dict, entry_
             "container error", "transcod"))
 
     try:
-        # Meta needs a PUBLIC url, not a local file path. Reuse the URL already accepted by
-        # YouTube when available: hosting the same MP4 a second time can switch providers and
-        # hand Instagram a URL Meta cannot fetch (for example tmpfiles' /dl/ fallback).
-        if public_url is None:
-            host = run_tool("host_public.py", "--video", short_path)
-            public_url = host["url"]
+        # Instagram via Buffer direct file upload: public hosting is only
+        # needed for YouTube now, so host failures cannot block IG.
         reencoded = None
         try:
-            ig = publish(public_url)
+            ig = publish(short_path)
         except Exception as first_err:
             if is_transcode_failure(first_err) and not is_media_format_reject(first_err):
-                log(f"clip {clip_num}: IG transcoder rejected hosted URL; "
-                    f"re-hosting + one retry: {first_err}")
-                host = run_tool("host_public.py", "--video", short_path,
-                                "--exclude", "uguu")
-                ig = publish(host["url"])
-                entry_dict["instagram_rehost_retry"] = True
+                log(f"clip {clip_num}: IG/Buffer transcode reject; "
+                    f"one retry with fresh asset: {first_err}")
+                ig = publish(short_path)
+                entry_dict["instagram_direct_retry"] = True
             elif not is_media_format_reject(first_err):
                 raise
             else:
-            # The local artifact already passed the strict H.264/AAC contract, so the
-            # refusal is about the hosted bytes: re-encode once and publish from a
-            # freshly hosted URL instead of Meta retrying the copy it already has.
-                log(f"clip {clip_num}: IG rejected media format; re-encode + re-host for one "
-                    f"retry: {first_err}")
+                log(f"clip {clip_num}: IG rejected media format; re-encode + "
+                    f"one retry: {first_err}")
                 reencoded = str(TMP / f"short_{clip_num}_ig_reupload.mp4")
                 run_tool("prepare_upload_media.py", "--input", short_path, "--output", reencoded)
-                fresh = run_tool("host_public.py", "--video", reencoded)
-                ig = publish(fresh["url"])
+                ig = publish(reencoded)
                 entry_dict["instagram_format_retry"] = True
         finally:
             if reencoded and not KEEP_RENDERED_CLIPS:
