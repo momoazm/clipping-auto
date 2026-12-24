@@ -27,36 +27,18 @@ def stop(message):
 
 
 def verify_instagram(expected, require_ready=False):
-    """Direct Meta Graph check (Facebook Login route): the Page token in
-    IG_ACCESS_TOKEN must resolve IG_USER_ID to the expected professional account.
-    Fail-closed: a wrong/missing/expired token stops the run before any upload."""
-    import httpx
-    token = os.environ.get("IG_ACCESS_TOKEN", "").strip()
-    ig_user_id = os.environ.get("IG_USER_ID", "").strip()
-    if not token or not ig_user_id:
-        stop("Instagram account check: IG_ACCESS_TOKEN/IG_USER_ID not configured "
-             "(Meta Business Page token + Instagram professional account id)")
-    version = (os.environ.get("IG_GRAPH_VERSION") or "v25.0").strip().strip("/")
+    """Buffer route: BUFFER_CHANNEL_ID must resolve to the expected
+    professional Instagram channel. Fail-closed, read-only, no posting."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from upload_instagram import BufferError, check_account
     try:
-        response = httpx.get(f"{GRAPH}/{version}/{ig_user_id}",
-                             params={"fields": "id,username"},
-                             headers={"Authorization": f"Bearer {token}"}, timeout=30)
-        body = response.json() if response.headers.get(
-            "content-type", "").startswith("application/json") else {}
-    except Exception as exc:
-        stop(f"Instagram account check failed: {type(exc).__name__}")
-    if response.status_code >= 400 or (isinstance(body, dict) and body.get("error")):
-        err = (body or {}).get("error") or {}
-        stop(f"Instagram account check failed: Meta Graph HTTP {response.status_code} "
-             f"code={err.get('code')} subcode={err.get('error_subcode')}: "
-             f"{err.get('message') or 'request rejected'}")
-    actual = normalize(body.get("username"))
-    if not actual:
-        stop("Instagram account check: Meta returned no username for IG_USER_ID")
-    if expected and actual != normalize(expected):
-        stop(f"Instagram account check: IG_USER_ID is @{actual}, "
-             f"expected @{normalize(expected)}")
-    return actual, {"state": "ready", "detail": "meta_graph token resolves expected account"}
+        info = check_account(expected)
+    except BufferError as exc:
+        stop(f"Instagram account check (Buffer): {exc}")
+    return info["username"], {"state": "ready",
+            "detail": "buffer channel resolves expected account",
+            "channel_type": info.get("channel_type")}
 
 
 def persist_tiktok_tokens(token, refresh=None):

@@ -1,178 +1,299 @@
-"""Publish a finished Short to Instagram as a Reel via Meta's Graph API directly.
+#!/usr/bin/env python3
+"""Publish a finished Short to Instagram as a Reel via Buffer.
 
-Route: Instagram API with Facebook Login (Meta Business). The Instagram professional
-account is linked to a Facebook Page in Moemen's business portfolio; IG_ACCESS_TOKEN is
-that Page's access token (derived from a long-lived user token, so it has no fixed
-expiry and needs no daily refresh), and IG_USER_ID is the Instagram professional
-account id linked to the Page. No Zernio, no agent in the loop: GitHub Actions runs
-this on schedule.
+Route: GitHub Actions renders -> tools/host_public.py puts the mp4 on a public
+host -> this script uploads that URL into Buffer (uploads.buffer.com), then
+Buffer GraphQL createPost(mode=shareNow, schedulingType=automatic,
+metadata.instagram.type=reel) publishes to the connected professional
+Instagram channel. No Meta Graph token, no Zernio, no agent in the loop.
 
-Flow (Meta content publishing): check publishing quota -> create a REELS media
-container from a PUBLIC video_url (host_public.py) -> poll status_code until
-FINISHED -> media_publish. Containers expire after 24h unpublished.
+Env: BUFFER_API_KEY (personal key, assets+posts scopes), BUFFER_CHANNEL_ID
+(this repo's channel only). Optional BUFFER_EXPECTED_USERNAME overrides the
+built-in expected handle assertion.
 
 SAFETY GATE: refuses to publish without --confirm (dry-run preview otherwise).
+--check is read-only: resolves the Buffer channel and asserts it is the
+expected professional Instagram account. It never creates a draft/post.
 
-Usage:
-    python tools/upload_instagram.py --video-url https://... --caption "..." [--confirm]
-    python tools/upload_instagram.py --check        # non-posting account/quota probe
-
-Prints JSON: preview -> {"status":"preview",...}; check -> {"status":"verified",...};
-real -> {"status":"uploaded","post_id","media_id","permalink",...}.
-Failures print {"error": <full Meta detail>, "account_level": bool, ...} and exit 1.
-account_level=true means every remaining item would fail the same way (bad/expired
-token, missing permission, publishing quota) -- callers must stop the batch.
+Prints JSON: preview -> {"status":"preview",...}; check ->
+{"status":"verified",...}; real -> {"status":"uploaded","post_id",
+"media_id","permalink",...}. Failures print {"error":..., "account_level":
+bool, "ambiguous": bool} and exit 1. account_level=true means every remaining
+item would fail the same way (bad key, wrong/disconnected channel, rate
+limit) -- callers must stop the batch. ambiguous=true means a createPost may
+have landed: NEVER blind-retry (duplicate Reel risk); this script first
+searches recent Buffer posts for the channel+caption and adopts a match.
 """
 import argparse
 import json
 import os
 import time
 
+import httpx
+
 from _common import load_env, emit, fail
 
-GRAPH = "https://graph.facebook.com"
-DEFAULT_VERSION = "v25.0"
-
-# Meta error codes that will fail identically for every remaining item in a batch:
-# 190 token invalid/expired/revoked, 10/200 permission, 9/2207042 publishing limit,
-# 4/17/32/613 rate limits, 100 with account/permission wording handled by text below.
-ACCOUNT_LEVEL_CODES = {190, 10, 200, 9, 4, 17, 32, 613}
-ACCOUNT_LEVEL_MARKERS = (
-    "access token", "session has expired", "permission", "not authorized",
-    "publishing limit", "rate limit", "too many calls", "account is not",
-    "instagram_business_account", "does not have permission",
-)
+API = "https://api.buffer.com"
+UPLOADS = "https://uploads.buffer.com"
+EXPECTED_USERNAME = "mrbeasteg"
+CAPTION_LIMIT = 2200  # UTF-16 units; line breaks count 2 in Buffer's count
 
 
-class MetaError(Exception):
-    def __init__(self, message, *, status_code=None, code=None, subcode=None,
-                 account_level=False, ambiguous=False):
+class BufferError(Exception):
+    def __init__(self, message, *, account_level=False, ambiguous=False,
+                 rate_limited=False):
         super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.subcode = subcode
         self.account_level = account_level
         self.ambiguous = ambiguous
+        self.rate_limited = rate_limited
 
 
-def _version():
-    return (os.environ.get("IG_GRAPH_VERSION") or DEFAULT_VERSION).strip().strip("/")
+def _key():
+    key = os.environ.get("BUFFER_API_KEY", "").strip()
+    if not key:
+        raise BufferError("BUFFER_API_KEY not configured", account_level=True)
+    return key
 
 
-def _is_account_level(code, subcode, message):
-    if code in ACCOUNT_LEVEL_CODES or subcode == 2207042:
-        return True
-    low = str(message or "").lower()
-    return code in (100, 190) and any(m in low for m in ACCOUNT_LEVEL_MARKERS)
+def _channel_id():
+    cid = os.environ.get("BUFFER_CHANNEL_ID", "").strip()
+    if not cid:
+        raise BufferError("BUFFER_CHANNEL_ID not configured", account_level=True)
+    return cid
 
 
-def _request(method, path, token, *, params=None, data=None, timeout=60):
-    """One Graph call. Raises MetaError with Meta's full error detail preserved."""
-    import httpx
-    url = f"{GRAPH}/{_version()}/{path.lstrip('/')}"
+def gql(query, variables=None, timeout=60):
     try:
-        response = httpx.request(
-            method, url, params=params or {}, data=data or {},
-            headers={"Authorization": f"Bearer {token}"}, timeout=timeout)
-    except Exception as exc:
-        raise MetaError(f"Meta Graph request failed ({method} {path}): {exc}",
-                        ambiguous=True) from exc
+        r = httpx.post(API, timeout=timeout, headers={
+            "Authorization": f"Bearer {_key()}",
+            "Content-Type": "application/json"},
+            json={"query": query, "variables": variables or {}})
+    except (httpx.TimeoutException, httpx.TransportError) as exc:
+        raise BufferError(f"Buffer GraphQL transport error: {exc}") from exc
+    if r.status_code == 429:
+        raise BufferError(
+            f"Buffer rate limited; retry after {r.headers.get('Retry-After', '?')}s",
+            account_level=True, rate_limited=True)
+    if r.status_code in (401, 403):
+        raise BufferError(f"Buffer HTTP {r.status_code}: key rejected/forbidden",
+                          account_level=True)
+    if r.status_code >= 400:
+        raise BufferError(f"Buffer HTTP {r.status_code}: {r.text[:300]}")
+    body = r.json()
+    if body.get("errors"):
+        e = body["errors"][0]
+        code = (e.get("extensions") or {}).get("code", "")
+        raise BufferError(
+            f"Buffer {code}: {e.get('message', '')}"[:400],
+            account_level=code in ("UNAUTHORIZED", "FORBIDDEN",
+                                   "RATE_LIMIT_EXCEEDED"),
+            rate_limited=code == "RATE_LIMIT_EXCEEDED")
+    return body.get("data") or {}
+
+
+CHANNEL_Q = """
+query GetChannel($id: ChannelId!) {
+  channel(input: { id: $id }) {
+    id name displayName service type externalLink isDisconnected isLocked
+    isQueuePaused organizationId
+    metadata { ... on InstagramMetadata { defaultToReminders } }
+  }
+}"""
+
+
+def resolve_channel(expected_username=None):
+    ch = gql(CHANNEL_Q, {"id": _channel_id()}).get("channel")
+    if not ch:
+        raise BufferError("Buffer channel not found for BUFFER_CHANNEL_ID",
+                          account_level=True)
+    if ch.get("service") != "instagram":
+        raise BufferError(f"Buffer channel is {ch.get('service')}, not instagram",
+                          account_level=True)
+    if ch.get("type") == "profile":
+        raise BufferError("Instagram personal-profile channel: automatic "
+                          "publishing impossible (notification only); reconnect "
+                          "as Professional", account_level=True)
+    if ch.get("isDisconnected") or ch.get("isLocked"):
+        raise BufferError("Buffer channel disconnected/locked; reconnect it in Buffer",
+                          account_level=True)
+    want = (expected_username or os.environ.get("BUFFER_EXPECTED_USERNAME")
+            or EXPECTED_USERNAME).lstrip("@").lower()
+    got = {(ch.get("name") or "").lstrip("@").lower(),
+           (ch.get("externalLink") or "").rstrip("/").split("/")[-1].lower()}
+    if want and want not in got:
+        raise BufferError(f"Buffer channel is {sorted(g for g in got if g)}, "
+                          f"expected @{want}; refusing to post to wrong account",
+                          account_level=True)
+    ch["_expected_username"] = want
+    return ch
+
+
+def check_account(expected_username=None):
+    ch = resolve_channel(expected_username)
+    return {"username": ch["_expected_username"], "channel_id": ch["id"],
+            "organization_id": ch.get("organizationId"),
+            "channel_type": ch.get("type"),
+            "is_queue_paused": bool(ch.get("isQueuePaused"))}
+
+
+def upload_from_url(org_id, video_url, filename="reel.mp4"):
+    """Upload-from-URL into Buffer; safe to retry (no post created yet)."""
+    last = None
+    for attempt in range(3):
+        try:
+            r = httpx.post(f"{UPLOADS}/uploads/url", timeout=90, headers={
+                "Authorization": f"Bearer {_key()}",
+                "Content-Type": "application/json", "Prefer": "wait=30"},
+                json={"url": video_url, "metadata": {
+                    "filename": filename, "organizationId": org_id}})
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            last = BufferError(f"Buffer URL upload transport error: {exc}")
+            time.sleep(5 * (attempt + 1))
+            continue
+        if r.status_code == 429:
+            raise BufferError("Buffer upload rate limited",
+                              account_level=True, rate_limited=True)
+        if r.status_code >= 400:
+            # 422 usually = Buffer fetcher could not read the public host URL.
+            raise BufferError(
+                f"Buffer URL upload HTTP {r.status_code}: {r.text[:300]}")
+        asset = r.json()
+        wait, deadline = 5, time.time() + 180
+        while asset.get("status") == "processing":
+            if time.time() > deadline:
+                raise BufferError("Buffer asset still processing after 180s")
+            time.sleep(wait)
+            wait = min(wait * 2, 30)
+            data = gql(
+                """query GetAssets($org: OrganizationId!, $ids: [AssetId!]!) {
+                     assets(input: { organizationId: $org, ids: $ids }) {
+                       edges { node { id status type } } } }""",
+                {"org": org_id, "ids": [asset["id"]]})
+            nodes = [e["node"] for e in (data.get("assets") or {}).get("edges", [])]
+            if not nodes:
+                raise BufferError("Buffer asset vanished during processing")
+            asset = nodes[0]
+        if asset.get("status") != "ready":
+            raise BufferError(f"Buffer asset not ready: {asset.get('status')}")
+        return asset["id"]
+    raise last or BufferError("Buffer URL upload failed")
+
+
+CREATE = """
+mutation CreatePost($input: CreatePostInput!) {
+  createPost(input: $input) {
+    __typename
+    ... on PostActionSuccess { post { id status dueAt channelId } }
+    ... on MutationError { message }
+  }
+}"""
+
+POST_Q = """
+query GetPost($id: PostId!) {
+  post(input: { id: $id }) {
+    id status dueAt sentAt externalLink channelId text
+    error { message supportUrl }
+  }
+}"""
+
+RECENT_Q = """
+query RecentPosts($org: OrganizationId!, $channelIds: [ChannelId!]!) {
+  posts(first: 20, input: { organizationId: $org,
+        filter: { channelIds: $channelIds } }) {
+    edges { node { id status externalLink channelId text createdAt } }
+  }
+}"""
+
+
+def _caption_units(text):
+    return len(text.encode("utf-16-le")) // 2 + text.count("\n")
+
+
+def truncate_caption(text, limit=CAPTION_LIMIT):
+    text = text or ""
+    while _caption_units(text) > limit:
+        text = text[: max(0, len(text) - 16)].rstrip()
+    return text
+
+
+def find_recent_match(channel, caption):
+    """Adopt-or-stop helper after an ambiguous create: same channel, same
+    caption prefix, created recently. Returns post dict or None."""
     try:
-        body = response.json()
-    except Exception:
-        body = {}
-    if response.status_code >= 400 or (isinstance(body, dict) and body.get("error")):
-        err = (body or {}).get("error") or {}
-        message = err.get("message") or response.text[:400] or "request rejected"
-        code, subcode = err.get("code"), err.get("error_subcode")
-        detail = f"Meta Graph HTTP {response.status_code} code={code} subcode={subcode}: {message}"
-        if err.get("error_user_msg"):
-            detail += f" | {err['error_user_msg']}"
-        raise MetaError(detail, status_code=response.status_code, code=code,
-                        subcode=subcode,
-                        account_level=_is_account_level(code, subcode, message))
-    return body if isinstance(body, dict) else {}
+        data = gql(RECENT_Q, {"org": channel.get("organizationId"),
+                              "channelIds": [channel["id"]]})
+    except BufferError:
+        return None
+    prefix = (caption or "")[:80]
+    for edge in (data.get("posts") or {}).get("edges", []):
+        node = edge.get("node") or {}
+        if (node.get("text") or "")[:80] == prefix and \
+                node.get("status") in ("sent", "scheduled", "sending"):
+            return node
+    return None
 
 
-def check_account(token, ig_user_id):
-    """Non-posting probe: token reaches the expected account + quota headroom."""
-    me = _request("GET", ig_user_id, token, params={"fields": "id,username"})
-    quota = {}
+def publish(channel, asset_id, caption, *, content_type="reel",
+            share_to_feed=True, first_comment=None, thumb_offset_ms=None,
+            poll_timeout=420):
+    video = {"id": asset_id}
+    if thumb_offset_ms is not None:
+        video["metadata"] = {"thumbnailOffset": int(thumb_offset_ms)}
+    ig_meta = {"type": content_type, "shouldShareToFeed": bool(share_to_feed)}
+    if first_comment and content_type == "reel":
+        # NOTE: Buffer roadmap bug report says IG firstComment via API may be
+        # silently dropped. Best-effort only; verify on the test Reel. Do NOT
+        # also append it to the caption (duplicate hashtags if it does land).
+        ig_meta["firstComment"] = truncate_caption(first_comment)
+    payload = {"input": {
+        "text": truncate_caption(caption), "channelId": channel["id"],
+        "schedulingType": "automatic", "mode": "shareNow",
+        "assets": [{"video": video}],
+        "metadata": {"instagram": ig_meta}}}
     try:
-        raw = _request("GET", f"{ig_user_id}/content_publishing_limit", token,
-                       params={"fields": "quota_usage,config"})
-        rows = raw.get("data") or []
-        if rows and isinstance(rows[0], dict):
-            quota = {"quota_usage": rows[0].get("quota_usage"),
-                     "quota_total": (rows[0].get("config") or {}).get("quota_total")}
-    except MetaError:
-        quota = {"quota_usage": None, "quota_total": None}
-    return {"username": me.get("username"), **quota}
-
-
-def publish_reel(token, ig_user_id, video_url, caption, poll_timeout):
-    quota = check_account(token, ig_user_id)
-    usage, total = quota.get("quota_usage"), quota.get("quota_total")
-    if isinstance(usage, int) and isinstance(total, int) and total and usage >= total:
-        raise MetaError(
-            f"Instagram publishing quota exhausted ({usage}/{total} in rolling 24h); "
-            "wait for the window to roll", code=9, subcode=2207042, account_level=True)
-
-    container = _request("POST", f"{ig_user_id}/media", token, data={
-        "media_type": "REELS",
-        "video_url": video_url,
-        "caption": caption or "",
-        "share_to_feed": "true",
-    })
-    container_id = container.get("id")
-    if not container_id:
-        raise MetaError(f"Meta container create returned no id: {str(container)[:300]}",
-                        ambiguous=True)
-
-    # Poll transcode. 420s default: Instagram's first transcode can fail and
-    # self-retry for minutes; a 180s ceiling declared real posts dead (2026-09/10).
-    deadline = time.time() + max(30, int(poll_timeout))
-    status, status_detail = None, None
-    while time.time() < deadline:
-        info = _request("GET", container_id, token,
-                        params={"fields": "status_code,status"}, timeout=30)
-        status, status_detail = info.get("status_code"), info.get("status")
-        if status == "FINISHED":
-            break
-        if status in ("ERROR", "EXPIRED"):
-            raise MetaError(
-                f"Instagram container {status.lower()}: {status_detail or 'no detail'} "
-                f"(container_id={container_id})")
+        result = gql(CREATE, payload).get("createPost") or {}
+    except BufferError as exc:
+        if "transport error" in str(exc):
+            match = find_recent_match(channel, caption)
+            if match:
+                return match["id"], match.get("externalLink"), asset_id, True
+            raise BufferError(f"Buffer createPost ambiguous (may have landed; "
+                              f"no matching recent post found, do not blind-retry): {exc}",
+                              ambiguous=True) from exc
+        raise
+    if result.get("__typename") != "PostActionSuccess":
+        raise BufferError(f"Buffer createPost rejected: {result.get('message')}")
+    post_id = result["post"]["id"]
+    deadline = time.time() + poll_timeout
+    while True:
+        cur = gql(POST_Q, {"id": post_id}).get("post") or {}
+        status = cur.get("status")
+        if status == "sent":
+            return post_id, cur.get("externalLink"), asset_id, False
+        if status == "error":
+            err = (cur.get("error") or {}).get("message", "unknown")
+            raise BufferError(f"Buffer publish error: {err} (post {post_id})")
+        if time.time() > deadline:
+            raise BufferError(f"Buffer post still {status} after {poll_timeout}s "
+                              f"(post {post_id}); check Buffer/Instagram before "
+                              f"any retry", ambiguous=True)
         time.sleep(10)
-    else:
-        raise MetaError(
-            f"Instagram container still {status or 'unknown'} after {poll_timeout}s "
-            f"(container_id={container_id}; detail={status_detail})", ambiguous=True)
-
-    published = _request("POST", f"{ig_user_id}/media_publish", token,
-                         data={"creation_id": container_id})
-    media_id = published.get("id")
-    if not media_id:
-        raise MetaError(f"Meta media_publish returned no id: {str(published)[:300]}",
-                        ambiguous=True)
-    permalink = None
-    try:
-        info = _request("GET", media_id, token, params={"fields": "permalink"}, timeout=30)
-        permalink = info.get("permalink")
-    except MetaError:
-        pass
-    return media_id, permalink, container_id
 
 
 def build_parser():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--video-url", default="", help="PUBLIC https url to the mp4 (host_public.py)")
+    parser.add_argument("--video-url", default="",
+                        help="PUBLIC https url to the mp4 (host_public.py)")
     parser.add_argument("--caption", default="", help="Caption incl. hashtags")
-    parser.add_argument("--confirm", action="store_true", help="Required to actually publish.")
+    parser.add_argument("--confirm", action="store_true",
+                        help="Required to actually publish.")
     parser.add_argument("--check", action="store_true",
-                        help="Non-posting probe: verify token/account/quota and exit.")
+                        help="Non-posting probe: verify Buffer key/channel and exit.")
     parser.add_argument("--poll-timeout", type=int, default=420,
-                        help="Seconds to wait for Instagram transcode (420 = learned ceiling).")
+                        help="Seconds to wait for Buffer to publish.")
+    parser.add_argument("--expected-username", default=None,
+                        help="Assert Buffer channel handle (default: built-in).")
+
     return parser
 
 
@@ -181,49 +302,43 @@ def main():
     load_env()
     if not args.check and args.video_url and not args.confirm:
         emit({"status": "preview", "would_upload": True, "platform": "instagram",
-              "via": "meta_graph", "video_url": args.video_url, "caption": args.caption,
+              "via": "buffer", "video_url": args.video_url, "caption": args.caption,
               "note": "DRY RUN. Re-run with --confirm to publish."})
-        return
-    token = os.environ.get("IG_ACCESS_TOKEN", "").strip()
-    ig_user_id = os.environ.get("IG_USER_ID", "").strip()
-    if not token or not ig_user_id:
-        fail("IG_ACCESS_TOKEN/IG_USER_ID not configured (Meta Business Page token + "
-             "Instagram professional account id; see INSTAGRAM-DIRECT-SETUP.md)",
-             platform="instagram", account_level=True)
         return
 
     if args.check:
         try:
-            info = check_account(token, ig_user_id)
-        except MetaError as exc:
-            fail(str(exc), platform="instagram", account_level=exc.account_level,
-                 error_code=exc.code, error_subcode=exc.subcode)
+            info = check_account(args.expected_username)
+        except BufferError as exc:
+            fail(str(exc), platform="instagram", via="buffer",
+                 account_level=exc.account_level, ambiguous=exc.ambiguous,
+                 rate_limited=exc.rate_limited)
             return
-        emit({"status": "verified", "platform": "instagram", "via": "meta_graph",
-              "username": info.get("username"), "quota_usage": info.get("quota_usage"),
-              "quota_total": info.get("quota_total")})
+        emit({"status": "verified", "platform": "instagram", "via": "buffer",
+              **info})
         return
-
     if not args.video_url:
-        fail("--video-url is required to publish", platform="instagram")
+        fail("--video-url is required to publish", platform="instagram", via="buffer")
         return
     if not args.confirm:
         emit({"status": "preview", "would_upload": True, "platform": "instagram",
-              "via": "meta_graph", "video_url": args.video_url, "caption": args.caption,
+              "via": "buffer", "video_url": args.video_url,
+              "caption": args.caption,
               "note": "DRY RUN. Re-run with --confirm to publish."})
         return
-
     try:
-        media_id, permalink, container_id = publish_reel(
-            token, ig_user_id, args.video_url, args.caption, args.poll_timeout)
-    except MetaError as exc:
-        fail(str(exc), platform="instagram", account_level=exc.account_level,
-             error_code=exc.code, error_subcode=exc.subcode, ambiguous=exc.ambiguous,
-             rate_limited=exc.subcode == 2207042 or exc.code in (4, 17, 32, 613))
+        channel = resolve_channel(args.expected_username)
+        asset_id = upload_from_url(channel.get("organizationId"), args.video_url)
+        post_id, permalink, container_id, adopted = publish(
+            channel, asset_id, args.caption, poll_timeout=args.poll_timeout)
+    except BufferError as exc:
+        fail(str(exc), platform="instagram", via="buffer",
+             account_level=exc.account_level, ambiguous=exc.ambiguous,
+             rate_limited=exc.rate_limited)
         return
-    emit({"status": "uploaded", "platform": "instagram", "via": "meta_graph",
-          "post_id": media_id, "media_id": media_id, "container_id": container_id,
-          "media_url": permalink, "permalink": permalink})
+    emit({"status": "uploaded", "platform": "instagram", "via": "buffer",
+          "post_id": post_id, "media_id": post_id, "container_id": container_id,
+          "media_url": permalink, "permalink": permalink, "adopted": adopted})
 
 
 if __name__ == "__main__":
