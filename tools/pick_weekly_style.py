@@ -29,7 +29,7 @@ STATE_PATH = REPO_ROOT / "state" / "style_experiment.json"
 # config/caption_styles.json presets. These are the ALTERNATIVE looks tested against the
 # everyday default (which since 2026-10-21 is the `competitor` format), so the experiment
 # always compares a different look to the shipped one.
-STYLES = ["hormozi", "brand", "clean"]
+STYLES = ["hormozi", "brand", "clean", "bands"]  # bands = hybrid layout A/B, one clip/week (run_daily forces --mode bands for it)
 
 
 def _load():

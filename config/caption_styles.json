@@ -79,6 +79,33 @@
       "margin_v_px": 320,
       "pop_scale": 1.0,
       "animation": "none"
+    },
+    "bands": {
+      "description": "Hybrid bands layout (2026-12-25) for wide scenes only: video y500-1108 on solid brand bands, hook in top band y~300-470, bigger captions in lower band y~1120-1240, clear of app UI safe zones. Pair with reframe --mode bands.",
+      "font": "Anton",
+      "font_size": 132,
+      "uppercase": true,
+      "primary_color": "#FFFFFF",
+      "highlight_color": "theme_gold",
+      "outline_color": "#000000",
+      "outline_px": 8,
+      "shadow_px": 3,
+      "bold": true,
+      "words_per_screen": 3,
+      "position": "lower-third",
+      "margin_v_px": 700,
+      "pop_scale": 1.12,
+      "animation": "word-highlight",
+      "hook_mode": "persistent",
+      "hook_font_size": 128,
+      "hook_margin_v_px": 300,
+      "hook_colors": {
+        "gold": "theme_gold",
+        "gold_light": "#F4D277",
+        "accent": "#2E7C8C",
+        "alert": "#E2564A",
+        "white": "#FFFFFF"
+      }
     }
   }
 }

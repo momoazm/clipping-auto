@@ -1243,9 +1243,21 @@ def main():
                 if clip.get("subject_x") is not None:
                     reframe_args += ["--subject-x", clip["subject_x"]]
             elif clip.get("focus_mode") == "wide":
-                # When the visual editor cannot identify one reliable subject, preserve the
-                # complete source scene instead of confidently zooming into a reaction.
-                reframe_args += ["--mode", "wide"]
+                # Hybrid layout (2026-12-25): wide scenes get designed bands
+                # (whole scene, text space above/below) + bands caption preset.
+                # Tracked crop stays default for every non-wide clip.
+                reframe_args += ["--mode", "bands"]
+                clip_style = "bands"
+                if summary.get("caption_styles"):
+                    summary["caption_styles"][-1]["style"] = "bands"
+                    summary["caption_styles"][-1]["layout"] = "bands"
+            if clip_style == "bands" and clip.get("focus_mode") != "wide":
+                # Weekly style-experiment A/B: the one experiment clip that week
+                # renders in bands layout so it can be judged vs tracked crop.
+                if "--mode" not in reframe_args:
+                    reframe_args += ["--mode", "bands"]
+                else:  # action clip: bands captions would misplace on tracked crop
+                    clip_style = build_captions.default_style_name()
             run_tool(*reframe_args)
             run_tool("plan_effects.py", "--start", clip["start"], "--end", clip["end"], "--emphasis", ",".join(clip.get("emphasis_words", [])), "--out", cues)
             run_tool("build_captions.py", "--start", clip["start"], "--end", clip["end"], "--style", clip_style, "--hook", hook, "--out", caps)

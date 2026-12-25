@@ -48,7 +48,7 @@ from _common import (load_env, emit, fail, run, ffmpeg_bin, ffprobe_json,
 
 OUT_W, OUT_H = 1080, 1920
 CMD_FPS = 30.0          # per-frame crop keyframes => no staircase stutter in the pan
-DETECT_FPS = 3.0        # enough for speaker tracking; visual-anchored action clips skip detection
+DETECT_FPS = 5.0        # hybrid tuning 2026-12-25: 3->5 fps, YuNet is ms/frame, catches speaker turns sooner
 DETECT_WIDTH = 640      # downscale frames before detection (bigger = catches smaller faces)
 X264_PRESET = os.environ.get("CLIP_X264_PRESET", "fast")
 EMA_ALPHA = 0.25        # smoothing strength; applied zero-phase so it does NOT lag
@@ -70,6 +70,7 @@ ACTION_HOLD_RADIUS = 0.35  # after the event, don't drift across the scene to a 
 RESEED_FRAC = 0.40      # a horizontal jump bigger than this fraction of width = a cut/new subject
 # composite weights (lip/area/motion normalised 0..1 per sample, score ~0..1)
 W_LIP, W_AREA, W_SCORE, W_MOTION = 0.45, 0.22, 0.08, 0.25
+W_FRAME = 0.05          # face-height/vertical-position framing bias (presenter-sized, upper-frame faces)
 SWITCH_MARGIN = 0.15    # a challenger must beat the tracked face's composite by this to count
 SWITCH_HOLD = 2         # ...for this many consecutive samples before we actually switch (hysteresis)
 LIP_RIGID_COMP = 0.60   # how much eye-region (head) motion to subtract from mouth motion
@@ -136,7 +137,8 @@ def _detect_full(cv2, kind, det, small, min_face):
             ew = max(8.0, abs(leye[0] - reye[0]))
             eye = _patch(cv2, small, ecx - 0.9 * ew, ecy - 0.5 * ew,
                          ecx + 0.9 * ew, ecy + 0.5 * ew, EYE_PATCH)
-            out.append({"cx": x + fw / 2.0, "area": fw * fh, "score": float(f[-1]),
+            out.append({"cx": x + fw / 2.0, "cy": y + fh / 2.0, "fh": fh,
+                        "area": fw * fh, "score": float(f[-1]),
                         "mouth": mouth, "eye": eye})
         return out
     # Haar: no landmarks -> approximate mouth = lower third, eyes = upper third.
@@ -147,7 +149,8 @@ def _detect_full(cv2, kind, det, small, min_face):
                        x + 0.80 * w, y + 0.95 * h, MOUTH_PATCH)
         eye = _patch(cv2, small, x + 0.15 * w, y + 0.18 * h,
                      x + 0.85 * w, y + 0.45 * h, EYE_PATCH)
-        out.append({"cx": x + w / 2.0, "area": float(w * h), "score": 1.0,
+        out.append({"cx": x + w / 2.0, "cy": y + h / 2.0, "fh": float(h),
+                    "area": float(w * h), "score": 1.0,
                     "mouth": mouth, "eye": eye})
     return out
 
@@ -245,7 +248,8 @@ def detect_face_track(video, start, end):
             dets = []
             for r, lm in zip(rows, locals_):
                 lip = _lip_activity(r, prev_rows, gate_small)
-                dets.append({"cx": r["cx"] / scale, "area": r["area"],
+                dets.append({"cx": r["cx"] / scale, "cy": r.get("cy", 0.0) / scale,
+                             "fh": r.get("fh", 0.0) / scale, "area": r["area"],
                              "score": r["score"], "lip": lip, "motion": lm})
             samples.append({"t": round(pos - start, 3), "mcx": mcx, "dets": dets})
             prev_rows = rows  # keep patches for next-sample diff
@@ -255,7 +259,8 @@ def detect_face_track(video, start, end):
     return samples, src_w, src_h, fps
 
 
-def choose_track(samples, reseed_gap, action_focus=False, action_anchor=None, subject_cx=None):
+def choose_track(samples, reseed_gap, action_focus=False, action_anchor=None, subject_cx=None,
+                 decisions=None, src_h=None):
     """Pure selection: decide the crop center per sample.
 
     Normal mode follows the active speaker with hysteresis. ``action_focus`` follows the
@@ -281,10 +286,19 @@ def choose_track(samples, reseed_gap, action_focus=False, action_anchor=None, su
     action_lock_cx = None
 
     def composite(d, max_lip, max_area, max_motion):
+        # Framing bias: prefer a presenter-sized face sitting in the upper 2/3
+        # of frame over a tiny/low background face when speech cues are close.
+        frame = 0.0
+        if src_h:
+            fh_frac = min(1.0, d.get("fh", 0.0) / (0.35 * src_h)) if d.get("fh") else 0.0
+            cy_frac = d.get("cy", src_h / 2.0) / src_h
+            cy_score = max(0.0, 1.0 - abs(cy_frac - 0.38) / 0.45)
+            frame = 0.5 * fh_frac + 0.5 * cy_score
         return (W_LIP * (d["lip"] / max_lip)
                 + W_AREA * (d["area"] / max_area)
                 + W_SCORE * d["score"]
-                + W_MOTION * (d.get("motion", 0.0) / max_motion))
+                + W_MOTION * (d.get("motion", 0.0) / max_motion)
+                + W_FRAME * frame)
 
     bucket = max(1.0, reseed_gap * 0.2)
     for s in samples:
@@ -357,6 +371,14 @@ def choose_track(samples, reseed_gap, action_focus=False, action_anchor=None, su
                 key = round(best["cx"] / bucket)
                 want = {key: want.get(key, 0) + 1}            # one challenger at a time
                 if want[key] >= SWITCH_HOLD:
+                    if decisions is not None:
+                        decisions.append({
+                            "t": s["t"], "event": "speaker_switch",
+                            "from_cx": round(cur_cx, 1), "to_cx": round(best["cx"], 1),
+                            "faces": len(dets),
+                            "margin": round(composite(best, max_lip, max_area, max_motion)
+                                            - composite(nearest, max_lip, max_area, max_motion), 3),
+                            "to_lip": round(best["lip"], 4), "from_lip": round(nearest["lip"], 4)})
                     if abs(best["cx"] - cur_cx) > reseed_gap:
                         seg += 1                              # far switch -> cut
                     cur_cx = best["cx"]; want.clear()
@@ -463,6 +485,38 @@ def render_letterbox(video, start, dur, out_path):
     run(cmd)
 
 
+# --- bands mode (hybrid layout, 2026-12-25) ----------------------------------
+# Designed landscape bands for WIDE scenes only (arena/many contestants/reveal),
+# where a tracked crop deletes the payoff. Video shifted UP into the safe zone:
+# hook ~y300-470, video y500-1108 (1080x608), captions ~y1120-1240, clear of the
+# top ~14% / bottom ~35% app-UI zones. Solid brand bands (not blurred fill) with
+# gold rules framing the video. Pair with the "bands" caption preset.
+BANDS_BG = os.environ.get("CLIP_BANDS_BG", "0x0B1622")   # brand navy
+BANDS_ACCENT = os.environ.get("CLIP_BANDS_ACCENT", "0xD9A441")  # brand gold
+BANDS_VIDEO_Y = 500
+BANDS_VIDEO_H = 608
+
+
+def render_bands(video, start, dur, out_path):
+    vf = (
+        f"color=c={BANDS_BG}:s={OUT_W}x{OUT_H}:r=30[bg];"
+        f"[0:v]scale={OUT_W}:{BANDS_VIDEO_H}:force_original_aspect_ratio=decrease,"
+        f"pad={OUT_W}:{BANDS_VIDEO_H}:(ow-iw)/2:(oh-ih)/2:color={BANDS_BG}[fg];"
+        f"[bg][fg]overlay=0:{BANDS_VIDEO_Y},"
+        f"drawbox=x=0:y={BANDS_VIDEO_Y - 6}:w={OUT_W}:h=6:color={BANDS_ACCENT}:t=fill,"
+        f"drawbox=x=0:y={BANDS_VIDEO_Y + BANDS_VIDEO_H}:w={OUT_W}:h=6:color={BANDS_ACCENT}:t=fill,"
+        f"setsar=1,format=yuv420p"
+    )
+    vf = vf.replace("setsar=1,format=yuv420p", "setsar=1,format=yuv420p[vout]")
+    cmd = [
+        ffmpeg_bin(), "-y", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(video),
+        "-filter_complex", vf, "-map", "[vout]", "-map", "0:a:0?",
+        "-c:v", "libx264", "-preset", X264_PRESET, "-crf", "18", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "160k", "-shortest", str(out_path),
+    ]
+    run(cmd)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--in", dest="inp", required=True)
@@ -470,7 +524,7 @@ def main():
     parser.add_argument("--end", type=float, required=True)
     parser.add_argument("--out", default=None)
     parser.add_argument("--mode", default="auto",
-                        choices=["auto", "track", "action", "wide", "letterbox"])
+                        choices=["auto", "track", "action", "wide", "letterbox", "bands"])
     parser.add_argument("--action-anchor", type=float, default=None,
                         help="Source timestamp of the physical payoff; action mode holds near it")
     parser.add_argument("--subject-x", type=float, default=None,
@@ -497,7 +551,14 @@ def main():
         return
 
     try:
-        if args.mode in {"letterbox", "wide"}:
+        if args.mode in {"bands", "wide"}:
+            # Wide scenes get designed bands; letterbox stays the explicit fallback.
+            render_bands(args.inp, args.start, dur, out_path)
+            emit({"path": out_path, "mode": "bands", "faces_tracked": 0, "cuts": 0,
+                  "width": OUT_W, "height": OUT_H, "duration": round(dur, 3),
+                  "layout": "bands", "video_y": BANDS_VIDEO_Y, "video_h": BANDS_VIDEO_H})
+            return
+        if args.mode == "letterbox":
             render_letterbox(args.inp, args.start, dur, out_path)
             emit({"path": out_path, "mode": args.mode, "faces_tracked": 0, "cuts": 0,
                   "width": OUT_W, "height": OUT_H, "duration": round(dur, 3)})
@@ -549,9 +610,15 @@ def main():
         subject_cx = None
         if args.subject_x is not None:
             subject_cx = max(0.0, min(1.0, args.subject_x)) * src_w
+        decisions = []
         times, centers, segments = choose_track(
             samples, reseed_gap, action_focus=args.mode == "action",
-            action_anchor=action_anchor, subject_cx=subject_cx)
+            action_anchor=action_anchor, subject_cx=subject_cx,
+            decisions=decisions, src_h=src_h)
+        for d in decisions:  # mis-pick log: audit speaker switches on real clips
+            print(f"[speaker] switch t={d['t']} faces={d['faces']} "
+                  f"margin={d['margin']} lip {d['from_lip']}->{d['to_lip']}",
+                  flush=True)
         detected = sum(1 for s in samples if s["dets"])
         cmds_text, crop_w = build_pan_commands(times, centers, segments, src_w, src_h, dur)
         if cmds_text is None or (args.mode in {"auto", "action"} and not times):
@@ -567,6 +634,8 @@ def main():
         emit({"path": out_path, "mode": "action" if args.mode == "action" else "track",
               "faces_tracked": detected, "cuts": cuts,
               "subject_locked": bool(args.mode == "action" and action_anchor is not None and subject_cx is not None),
+              "speaker_switches": len(decisions), "speaker_decisions": decisions[:50],
+              "detect_fps": DETECT_FPS,
               "width": OUT_W, "height": OUT_H, "duration": round(dur, 3)})
     except FFmpegMissing as e:
         fail(str(e))
