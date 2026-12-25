@@ -906,6 +906,17 @@ def main():
         # 2026-10-21 the reservation happened first, so every run after the account hit its cap
         # silently consumed one source (clipped_history.json is never rewritten) and posted nothing.
         early_budget = delivery_budget_guard(required_platforms, clips_per_day, cfg)
+        # Duration mode caps the real target to remaining capacity after the
+        # source length is known (see defer_budget_guard above), so reserving
+        # only needs enough room for a minimum run -- requiring the full
+        # clips_per_day here would skip days that could still post, e.g.
+        # 3 recent posts + capacity 3 against a requested 6.
+        if duration_mode and args.limit is None and early_budget.get("blocked"):
+            capacity = delivery_capacity(required_platforms, cfg)
+            early_budget["capacity"] = capacity
+            if capacity >= min_clips_per_run:
+                early_budget["blocked"] = {}
+                early_budget["capped_to_capacity"] = True
         if early_budget.get("blocked"):
             payload = {"status": "quota_guarded",
                        "detail": "Delivery budget already full; no source was reserved.",
