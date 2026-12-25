@@ -2580,6 +2580,46 @@
       "source_duration": 841,
       "target_clip_count": 3,
       "remaining_clips": 0
+    },
+    {
+      "source_id": "59AYXzCa-Cs",
+      "clip_video_ids": [],
+      "youtube_post_ids": [],
+      "instagram_post_ids": [
+        "6b2ec9656a8dfd2bf7e92098",
+        "6b2ecc6073b72b98a4d01e08",
+        "6b2ecf679150bd720a62e523"
+      ],
+      "tiktok_post_ids": [],
+      "platform_post_ids": [
+        "6b2ec9656a8dfd2bf7e92098",
+        "6b2ecc6073b72b98a4d01e08",
+        "6b2ecf679150bd720a62e523"
+      ],
+      "clip_windows": [
+        {
+          "start": 639.418,
+          "end": 674.388,
+          "video_id": null
+        },
+        {
+          "start": 400.113,
+          "end": 436.426,
+          "video_id": null
+        },
+        {
+          "start": 83.55,
+          "end": 118.88,
+          "video_id": null
+        }
+      ],
+      "source_title": "I Built The World's Largest Lego Tower",
+      "channel": "MrBeast",
+      "date": "2026-12-25",
+      "published_at": "2026-12-25T20:18:44.868855+00:00",
+      "source_duration": 836,
+      "target_clip_count": 3,
+      "remaining_clips": 0
     }
   ],
   "attempted": [

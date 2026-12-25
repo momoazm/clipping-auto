@@ -3239,6 +3239,72 @@
           "effects": "full"
         }
       }
+    },
+    {
+      "post_id": "6b2ec9656a8dfd2bf7e92098",
+      "posted_at": "2026-12-25T19:55:09.049305+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "01",
+        "hook": "They Lost $50,000 By EXACTLY ONE Lego Block!",
+        "hook_signal_score": 74,
+        "duration_sec": 34.97,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -16.6,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b2ecc6073b72b98a4d01e08",
+      "posted_at": "2026-12-25T20:07:42.340969+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "02",
+        "hook": "He Quit With $50,000 On The Line?!",
+        "hook_signal_score": 90,
+        "duration_sec": 36.313,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -16.7,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b2ecf679150bd720a62e523",
+      "posted_at": "2026-12-25T20:18:44.860446+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "03",
+        "hook": "Throwing A Bowling Ball At 20-Foot Lego Towers!",
+        "hook_signal_score": 60,
+        "duration_sec": 35.33,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -16.3,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
     }
   ]
 }
