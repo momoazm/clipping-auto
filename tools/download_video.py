@@ -16,6 +16,7 @@ Prints JSON: {"path","title","duration","width","height","url","id"}
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -24,7 +25,7 @@ from _common import load_env, emit, fail, ffmpeg_bin, tmp_path, FFmpegMissing, R
 
 # The whole route chain must finish inside this budget: run_daily gives this tool 300s and
 # the source-attempt loop wants the verdict well before the 60-minute Actions job timeout.
-DOWNLOAD_DEADLINE_SEC = 240.0
+DOWNLOAD_DEADLINE_SEC = 330.0  # run_daily tool timeout 360s; Invidious 1080p ~190s at measured 1.6MiB/s
 # Per-route budget. 25s killed a HEALTHY download mid-transfer (every scheduled run
 # 2026-10-04..10-11 logged "yt-dlp route timed out after 25s" and never got a source),
 # so each route now gets ~100s. The route list below was cut from 8 to 3 to match, and
@@ -75,6 +76,201 @@ def _download_attempt(url, out_base, clients, use_proxy, fmt, ffmpeg_dir, cookie
     if not path:
         raise RuntimeError("yt-dlp reported success but produced no media file")
     return info or {}, path
+
+
+# --- Invidious companion-proxy route (ported from ranking-shorts, 2026-12-26) ---
+# Manual #368: all 5 sources bot-walled ("Sign in to confirm you're not a bot")
+# on every yt-dlp route incl. web_safari via WARP proxy + PO token. Ranking-shorts
+# solved the identical wall: a public Invidious instance mints metadata from its
+# own clean egress, and media is fetched through its companion proxy
+# ({instance}/latest_version?id=&itag=&local=true) with parallel ranged chunks --
+# direct googlevideo ranges 403/drop after a few MB from a foreign IP, companion
+# ranges all return 206 (measured 2026-12-26: 1.45-1.74 MiB/s, 4-8 workers).
+# avc1 tops out at 1080p, which meets the --min-height 1080 floor exactly.
+# Disable with INVIDIOUS_DISABLED=1; override instances with INVIDIOUS_INSTANCES.
+_INVIDIOUS_FALLBACKS = (
+    "https://yt.chocolatemoo53.com",
+    "https://invidious.f5.si",
+    "https://inv.nadeko.net",
+    "https://yewtu.be",
+    "https://iv.ggtyler.dev",
+)
+_ITAG_HEIGHT = {160:144,597:144,605:144,278:144,394:144,133:360,598:360,606:360,
+                243:360,396:360,134:480,135:480,244:480,397:480,136:720,599:720,
+                607:720,247:720,398:720,137:1080,602:1080,608:1080,248:1080,
+                399:1080,266:2160,313:2160,401:2160}
+
+
+def _invidious_enabled():
+    return (os.environ.get("INVIDIOUS_DISABLED", "").strip().lower()
+            not in ("1", "true", "yes"))
+
+
+def _youtube_video_id(url):
+    m = re.search(r"(?:[?&]v=|/shorts/|/embed/|/live/|/v/|youtu\.be/)([0-9A-Za-z_-]{11})", url or "")
+    return m.group(1) if m else None
+
+
+def _invidious_instances():
+    override = (os.environ.get("INVIDIOUS_INSTANCES") or "").strip()
+    if override:
+        return [u.strip().rstrip("/") for u in override.split(",") if u.strip()]
+    instances = list(_INVIDIOUS_FALLBACKS)
+    try:
+        import urllib.request
+        req = urllib.request.Request("https://api.invidious.io/instances.json",
+                                     headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as response:
+            discovered = json.loads(response.read().decode("utf-8", "replace"))
+        for _name, info in discovered:
+            uri = str((info or {}).get("uri") or "").rstrip("/")
+            if (info or {}).get("api") and uri.startswith("https://") and uri not in instances:
+                instances.append(uri)
+    except Exception:
+        pass
+    return instances
+
+
+def _stream_to(path, url, deadline, expected_size=0, chunk_size=2 * 1024 * 1024):
+    """Parallel ranged fetch through the companion proxy; deadline-checked."""
+    import urllib.request
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    ua = {"User-Agent": "Mozilla/5.0"}
+    total = int(expected_size or 0)
+    try:
+        probe = urllib.request.Request(url, headers={**ua, "Range": "bytes=0-0"})
+        with urllib.request.urlopen(probe, timeout=20) as resp:
+            cr = resp.headers.get("Content-Range") or ""
+            resp.read(4096)
+        if "/" in cr:
+            total = int(cr.rsplit("/", 1)[-1]) or total
+    except Exception:
+        pass
+    if total <= 0:
+        raise RuntimeError("companion proxy reported no size")
+    ranges = [(st, min(st + chunk_size, total) - 1) for st in range(0, total, chunk_size)]
+    with open(path, "wb") as handle:
+        handle.truncate(total)
+
+    def _fetch(rng):
+        st, en = rng
+        last = None
+        for attempt in range(5):
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"download deadline reached at chunk {st}")
+            try:
+                req = urllib.request.Request(url, headers={**ua, "Range": f"bytes={st}-{en}"})
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    data = resp.read()
+                if len(data) != en - st + 1:
+                    raise RuntimeError(f"short read {len(data)} of {en - st + 1}")
+                with open(path, "r+b") as handle:
+                    handle.seek(st)
+                    handle.write(data)
+                return len(data)
+            except Exception as exc:
+                last = exc
+                if "deadline reached" in str(exc):
+                    raise
+                time.sleep(min(8.0, 1.5 * (attempt + 1)))
+        raise RuntimeError(f"chunk {st}-{en} failed after 5 tries: {last}")
+
+    written = 0
+    with ThreadPoolExecutor(max_workers=8) as pool:  # measured 2.25MiB/s vs 1.45-1.74 at 4 workers
+        futures = [pool.submit(_fetch, rng) for rng in ranges]
+        for fut in as_completed(futures):
+            written += fut.result()
+    return written
+
+
+def _download_via_invidious(url, out_base, ffmpeg_dir, min_height, max_height, deadline):
+    """Returns (info, path). Raises with ALL instance errors aggregated."""
+    import urllib.request
+    vid = _youtube_video_id(url)
+    if not vid:
+        raise RuntimeError("not a YouTube URL")
+    cap = min(max_height, 1080)  # avc1 ladder tops out at 1080
+    errors = []
+    instances = _invidious_instances()
+    for idx, instance in enumerate(instances):
+        left = deadline - time.monotonic()
+        if left <= 20:
+            errors.append(f"{instance}: no budget left ({left:.0f}s)")
+            break
+        # First instance gets the bulk (it is the known-working one); backups
+        # get a bounded slice so a dead host cannot drain the yt-dlp fallback.
+        slice_sec = left * 0.92 if idx == 0 else min(90.0, left / max(1, len(instances) - idx))
+        inst_deadline = time.monotonic() + max(20.0, slice_sec)
+        t0 = time.monotonic()
+        print(f"[download] invidious {instance} start (floor {min_height} cap {cap})",
+              file=sys.stderr, flush=True)
+        try:
+            req = urllib.request.Request(f"{instance}/api/v1/videos/{vid}",
+                                         headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=12) as response:
+                entry = json.loads(response.read().decode("utf-8", "replace"))
+        except Exception as exc:
+            err = f"{instance}: metadata {type(exc).__name__}: {str(exc)[:100]}"
+            errors.append(err)
+            print(f"[download] invidious {err}", file=sys.stderr, flush=True)
+            continue
+        video = audio = None
+        for fmt in entry.get("adaptiveFormats") or []:
+            mime = str(fmt.get("type") or "")
+            if not fmt.get("url"):
+                continue
+            if mime.startswith("video/") and "avc1" in mime:
+                digits = re.sub(r"\D", "", str(fmt.get("qualityLabel") or ""))
+                height = int(digits) if digits else _ITAG_HEIGHT.get(int(fmt.get("itag") or 0), 0)
+                if min_height <= height <= cap and (video is None or height > video[0]):
+                    video = (height, fmt.get("itag"), int(fmt.get("clen") or 0))
+            elif mime.startswith("audio/"):
+                score = (2 if "mp4a" in mime else 1, int(fmt.get("clen") or 0))  # best m4a, not first
+                if audio is None or score > audio[0]:
+                    audio = (score, fmt.get("itag"), int(fmt.get("clen") or 0))
+        if not video:
+            errors.append(f"{instance}: no avc1 format in [{min_height},{cap}]")
+            continue
+        if not audio:
+            errors.append(f"{instance}: no audio format")
+            continue
+        video_tmp, audio_tmp = out_base + ".iv.video", out_base + ".iv.audio"
+        try:
+            vurl = f"{instance}/latest_version?id={vid}&itag={video[1]}&local=true"
+            aurl = f"{instance}/latest_version?id={vid}&itag={audio[1]}&local=true"
+            if _stream_to(video_tmp, vurl, inst_deadline, video[2]) <= 0:
+                raise RuntimeError("empty video stream")
+            if _stream_to(audio_tmp, aurl, inst_deadline, audio[2]) <= 0:
+                raise RuntimeError("empty audio stream")
+            out = out_base + ".mp4"
+            ffmpeg = os.path.join(ffmpeg_dir, "ffmpeg") if ffmpeg_dir else "ffmpeg"
+            print(f"[download] invidious streams video={os.path.getsize(video_tmp)} "
+                  f"audio={os.path.getsize(audio_tmp)} merging", file=sys.stderr, flush=True)
+            proc = subprocess.run([ffmpeg, "-y", "-i", video_tmp, "-i", audio_tmp,
+                                   "-c", "copy", "-movflags", "+faststart", out],
+                                  capture_output=True, text=True, timeout=120)
+            if proc.returncode != 0:
+                raise RuntimeError("ffmpeg merge failed: " + (proc.stderr or "")[-400:])
+            print(f"[download] invidious {instance} OK in {time.monotonic()-t0:.0f}s "
+                  f"({video[0]}p)", file=sys.stderr, flush=True)
+            info = {"title": entry.get("title"),
+                    "duration": entry.get("lengthSeconds"),
+                    "width": int(video[0] * 16 / 9), "height": video[0],
+                    "id": vid, "route": "invidious"}
+            return info, out
+        except Exception as exc:
+            err = f"{instance}: {type(exc).__name__}: {str(exc)[:160]}"
+            errors.append(err)
+            print(f"[download] invidious failed in {time.monotonic()-t0:.0f}s: {err}",
+                  file=sys.stderr, flush=True)
+            continue
+        finally:
+            for tmp in (video_tmp, audio_tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+    raise RuntimeError("Invidious fallback failed: " + " ; ".join(errors or ["no instances"]))
 
 
 def main():
@@ -174,14 +370,14 @@ def main():
 
     deadline = time.monotonic() + DOWNLOAD_DEADLINE_SEC
 
-    def try_chain(floor):
+    def try_chain(floor, chain_deadline=None):
         """Run the whole client/route chain demanding >= floor. Returns
         (info, path, degraded, last_err) -- degraded means at least one route
         answered but only with a ladder below the floor. Each attempt is clamped
         to the time left of DOWNLOAD_DEADLINE_SEC so the chain ends by it."""
         info, final_path, degraded, last_err = None, None, False, None
         for clients, use_proxy in attempts:
-            remaining = deadline - time.monotonic()
+            remaining = (chain_deadline or deadline) - time.monotonic()
             if remaining <= 0:
                 break
             opts = dict(base_opts)
@@ -218,7 +414,34 @@ def main():
             break
         return info, final_path, degraded, last_err
 
-    info, final_path, degraded, last_err = try_chain(lo)
+    # Route order: in Actions (YTDLP_PROXY/WARP set) yt-dlp is bot-walled at
+    # metadata on every route (#368: 5/5 sources), so Invidious goes FIRST and
+    # yt-dlp is the fallback. Locally (residential, no proxy) yt-dlp wins the
+    # sharper 1440/2160 ladder first, capped so Invidious still gets budget.
+    invidious_first = bool(proxy) or os.environ.get("INVIDIOUS_FIRST", "").strip().lower() in ("1", "true", "yes")
+    info = final_path = None
+    degraded, last_err = False, None
+
+    def try_invidious(floor):
+        if not (_invidious_enabled() and _youtube_video_id(args.url)):
+            return None, None, "invidious disabled or non-YouTube URL"
+        try:
+            return (*_download_via_invidious(args.url, out_base, ffmpeg_dir,
+                                             floor, h, deadline), None)
+        except Exception as e:
+            return None, None, f"[invidious] {e}"
+
+    if invidious_first:
+        info, final_path, last_err = try_invidious(lo)
+        if info is None:
+            info, final_path, degraded, err2 = try_chain(lo)
+            last_err = err2 or last_err
+    else:
+        yt_deadline = min(deadline, time.monotonic() + 150.0)
+        info, final_path, degraded, last_err = try_chain(lo, yt_deadline)
+        if info is None:
+            info, final_path, err2 = try_invidious(lo)
+            last_err = err2 or last_err
 
     # Cloud runners since 2026-07-09: YouTube can wall EVERY datacenter route down to a
     # <=360p ladder. YTDLP_DEGRADED_MIN=<height> opts in to a SECOND pass that accepts the

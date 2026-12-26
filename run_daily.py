@@ -158,7 +158,7 @@ def run_tool(script, *args):
     # generous, but bound each network/media child so the source-attempt loop can advance.
     tool_timeouts = {
         "find_source_video.py": 120,
-        "download_video.py": 300,
+        "download_video.py": 360,  # Invidious 1080p companion fetch ~190s + fallback headroom
         "transcribe_video.py": 600,
         # The selector may try the configured Gemini/Groq fallbacks, but each provider call is
         # bounded inside select_clips.py. Leave enough room for the whole configured chain while
