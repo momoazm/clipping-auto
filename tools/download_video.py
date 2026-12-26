@@ -101,6 +101,61 @@ _ITAG_HEIGHT = {160:144,597:144,605:144,278:144,394:144,133:360,598:360,606:360,
                 399:1080,266:2160,313:2160,401:2160}
 
 
+_BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+               "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+_PROXY_CACHE = {"done": False, "value": None}
+
+def _invidious_proxy():
+    """Proxy for Invidious egress. #370: every instance 403s metadata from
+    the GitHub runner IP directly. The workflow already runs WARP SOCKS at
+    127.0.0.1:40000 for yt-dlp; routing Invidious through it changes egress.
+    Env: INVIDIOUS_PROXY / YTDLP_PROXY win; INVIDIOUS_PROXY=off disables;
+    in CI, auto-detect the WARP listener."""
+    if _PROXY_CACHE["done"]:
+        return _PROXY_CACHE["value"]
+    _PROXY_CACHE["done"] = True
+    for name in ("INVIDIOUS_PROXY", "YTDLP_PROXY"):
+        v = (os.environ.get(name) or "").strip()
+        if v:
+            _PROXY_CACHE["value"] = None if v.lower() in ("off", "none", "direct") else v
+            return _PROXY_CACHE["value"]
+    if os.environ.get("GITHUB_ACTIONS", "").lower() == "true" or os.environ.get("CI"):
+        import socket
+        try:
+            with socket.create_connection(("127.0.0.1", 40000), timeout=2):
+                _PROXY_CACHE["value"] = "socks5h://127.0.0.1:40000"
+        except OSError:
+            pass
+    return _PROXY_CACHE["value"]
+
+def _http_fetch(url, timeout, range_header=None):
+    """GET bytes; via curl when a proxy is set (urllib has no SOCKS),
+    else urllib. Raises RuntimeError with HTTP status on >=400."""
+    proxy = _invidious_proxy()
+    headers = {"User-Agent": _BROWSER_UA,
+               "Accept": "application/json,text/html,*/*;q=0.8",
+               "Accept-Language": "en-US,en;q=0.9"}
+    if range_header:
+        headers["Range"] = range_header
+    if proxy:
+        cmd = ["curl", "-sS", "-L", "--fail-with-body",
+               "--max-time", str(max(5, int(timeout))),
+               "--proxy", proxy]
+        for k, v in headers.items():
+            cmd += ["-H", f"{k}: {v}"]
+        cmd.append(url)
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout + 10)
+        if proc.returncode != 0:
+            raise RuntimeError(f"curl rc={proc.returncode} "
+                               f"{proc.stderr.decode('utf-8','replace')[:120]} "
+                               f"body={proc.stdout[:80]!r}")
+        return proc.stdout
+    import urllib.request
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
 def _invidious_enabled():
     return (os.environ.get("INVIDIOUS_DISABLED", "").strip().lower()
             not in ("1", "true", "yes"))
@@ -117,11 +172,8 @@ def _invidious_instances():
         return [u.strip().rstrip("/") for u in override.split(",") if u.strip()]
     instances = list(_INVIDIOUS_FALLBACKS)
     try:
-        import urllib.request
-        req = urllib.request.Request("https://api.invidious.io/instances.json",
-                                     headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=10) as response:
-            discovered = json.loads(response.read().decode("utf-8", "replace"))
+        discovered = json.loads(_http_fetch(
+            "https://api.invidious.io/instances.json", 10).decode("utf-8", "replace"))
         for _name, info in discovered:
             uri = str((info or {}).get("uri") or "").rstrip("/")
             if (info or {}).get("api") and uri.startswith("https://") and uri not in instances:
@@ -133,19 +185,13 @@ def _invidious_instances():
 
 def _stream_to(path, url, deadline, expected_size=0, chunk_size=2 * 1024 * 1024):
     """Parallel ranged fetch through the companion proxy; deadline-checked."""
-    import urllib.request
     from concurrent.futures import ThreadPoolExecutor, as_completed
-    ua = {"User-Agent": "Mozilla/5.0"}
     total = int(expected_size or 0)
-    try:
-        probe = urllib.request.Request(url, headers={**ua, "Range": "bytes=0-0"})
-        with urllib.request.urlopen(probe, timeout=20) as resp:
-            cr = resp.headers.get("Content-Range") or ""
-            resp.read(4096)
-        if "/" in cr:
-            total = int(cr.rsplit("/", 1)[-1]) or total
-    except Exception:
-        pass
+    if total <= 0:
+        # No clen: 1-byte ranged probe; curl -I via proxy is unreliable for
+        # Content-Range, so accept any non-empty body as liveness and let
+        # caller expected_size normally supply total.
+        _http_fetch(url, 20, "bytes=0-0")
     if total <= 0:
         raise RuntimeError("companion proxy reported no size")
     ranges = [(st, min(st + chunk_size, total) - 1) for st in range(0, total, chunk_size)]
@@ -159,9 +205,7 @@ def _stream_to(path, url, deadline, expected_size=0, chunk_size=2 * 1024 * 1024)
             if time.monotonic() >= deadline:
                 raise RuntimeError(f"download deadline reached at chunk {st}")
             try:
-                req = urllib.request.Request(url, headers={**ua, "Range": f"bytes={st}-{en}"})
-                with urllib.request.urlopen(req, timeout=60) as resp:
-                    data = resp.read()
+                data = _http_fetch(url, 60, f"bytes={st}-{en}")
                 if len(data) != en - st + 1:
                     raise RuntimeError(f"short read {len(data)} of {en - st + 1}")
                 with open(path, "r+b") as handle:
@@ -185,7 +229,6 @@ def _stream_to(path, url, deadline, expected_size=0, chunk_size=2 * 1024 * 1024)
 
 def _download_via_invidious(url, out_base, ffmpeg_dir, min_height, max_height, deadline):
     """Returns (info, path). Raises with ALL instance errors aggregated."""
-    import urllib.request
     vid = _youtube_video_id(url)
     if not vid:
         raise RuntimeError("not a YouTube URL")
@@ -202,13 +245,12 @@ def _download_via_invidious(url, out_base, ffmpeg_dir, min_height, max_height, d
         slice_sec = left * 0.92 if idx == 0 else min(90.0, left / max(1, len(instances) - idx))
         inst_deadline = time.monotonic() + max(20.0, slice_sec)
         t0 = time.monotonic()
-        print(f"[download] invidious {instance} start (floor {min_height} cap {cap})",
+        print(f"[download] invidious {instance} start (floor {min_height} cap {cap} "
+              f"proxy={'set' if _invidious_proxy() else 'direct'})",
               file=sys.stderr, flush=True)
         try:
-            req = urllib.request.Request(f"{instance}/api/v1/videos/{vid}",
-                                         headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=12) as response:
-                entry = json.loads(response.read().decode("utf-8", "replace"))
+            entry = json.loads(_http_fetch(
+                f"{instance}/api/v1/videos/{vid}", 15).decode("utf-8", "replace"))
         except Exception as exc:
             err = f"{instance}: metadata {type(exc).__name__}: {str(exc)[:100]}"
             errors.append(err)
