@@ -2620,6 +2620,39 @@
       "source_duration": 836,
       "target_clip_count": 3,
       "remaining_clips": 0
+    },
+    {
+      "source_id": "0hVZOJCYBBM",
+      "clip_video_ids": [],
+      "youtube_post_ids": [],
+      "instagram_post_ids": [
+        "6b3002ab2b0a8710745fd697",
+        "6b3005636a8dfd2bf7555197"
+      ],
+      "tiktok_post_ids": [],
+      "platform_post_ids": [
+        "6b3002ab2b0a8710745fd697",
+        "6b3005636a8dfd2bf7555197"
+      ],
+      "clip_windows": [
+        {
+          "start": 0.0,
+          "end": 26.28,
+          "video_id": null
+        },
+        {
+          "start": 70.99,
+          "end": 91.922,
+          "video_id": null
+        }
+      ],
+      "source_title": "Important Youtube Announcement (please watch)",
+      "channel": "MrBeast",
+      "date": "2026-12-26",
+      "published_at": "2026-12-26T18:21:21.168347+00:00",
+      "source_duration": 155,
+      "target_clip_count": 2,
+      "remaining_clips": 0
     }
   ],
   "attempted": [

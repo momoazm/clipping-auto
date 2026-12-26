@@ -1,61 +1,57 @@
 {
   "_note": "Most successful video per platform workflow (YouTube / Instagram), auto-refreshed by tools/update_best_videos.py after each real run_daily pass. 'why_most_successful' is computed from the winner's metrics vs account medians -- see the tool docstring for the ranking rule.",
-  "updated_at": "2026-12-25T20:18:49.834050+00:00",
+  "updated_at": "2026-12-26T18:21:24.492480+00:00",
   "ranking_rule": "views desc, then engagement_rate desc, then recency",
   "platforms": {
     "youtube": {
       "account_id": "6a3e6cc19d9472faaef26347",
-      "posts_analyzed": 5,
+      "posts_analyzed": 1,
       "median_views": 0,
       "most_successful_video": {
-        "id": "6ab81c784c7887349677ca43",
-        "url": "https://www.youtube.com/watch?v=rUv11DYZegU",
-        "title": "MrBeast Started With ONLY 300 Subscribers?! #Shorts",
-        "published_at": "2026-09-26T19:26:18.000Z",
-        "views": 3,
+        "id": "6ad3b8c268814acc9dc74b66",
+        "url": "https://www.youtube.com/watch?v=1TJKqstqY4M",
+        "title": "Watching him be so consistent and work so I hard, have like a whole new vers #Shorts",
+        "published_at": "2026-10-17T18:04:18.000Z",
+        "views": 0,
         "likes": 0,
         "comments": 0,
         "shares": 0,
         "saves": 0,
         "engagement_rate": 0,
-        "duration_seconds": 35,
+        "duration_seconds": 0,
         "avg_watch_time_ms": 0,
-        "retention_ratio": 0.0,
-        "why_most_successful": [
-          "top views of all account posts (3; median is 0)",
-          "average watch time covers ~0% of the clip -- strong retention, the main distribution signal for Reels/Shorts",
-          "hook uses proven pattern(s): specific_number"
-        ]
+        "retention_ratio": null,
+        "why_most_successful": []
       },
-      "runner_up_url": "https://www.youtube.com/watch?v=1TJKqstqY4M"
+      "runner_up_url": null
     },
     "instagram": {
       "account_id": "6a3d7b8d9d9472faaee69b3b",
-      "posts_analyzed": 93,
-      "median_views": 154,
+      "posts_analyzed": 92,
+      "median_views": 147.5,
       "most_successful_video": {
-        "id": "6ab81c784c7887349677ca3c",
-        "url": "https://www.instagram.com/reel/DdwvCvMD6t_/",
-        "title": "He Found His FIRST Diamond From 13 Years Ago",
-        "published_at": "2026-09-26T19:00:09.000Z",
-        "views": 503,
-        "likes": 9,
+        "id": "6ae93e10d7ba6b577e463ab3",
+        "url": "https://www.instagram.com/reel/DfQgoWxEiS5/",
+        "title": "$300K Explosion-Proof Car Test: Mannequins Fly, Feastables Survive?",
+        "published_at": "2026-11-02T23:41:25.000Z",
+        "views": 235,
+        "likes": 2,
         "comments": 0,
         "shares": 0,
         "saves": 0,
-        "engagement_rate": 1.79,
-        "duration_seconds": 35,
-        "avg_watch_time_ms": 20800,
-        "retention_ratio": 0.594,
+        "engagement_rate": 0.85,
+        "duration_seconds": 56,
+        "avg_watch_time_ms": 19749,
+        "retention_ratio": 0.353,
         "why_most_successful": [
-          "views 503 = 3.3x the account median (154)",
-          "average watch time covers ~59% of the clip -- strong retention, the main distribution signal for Reels/Shorts",
-          "engagement rate 1.79% at/above the account median (0%)",
-          "hook uses proven pattern(s): specific_number",
-          "9 interactions (9 likes, 0 saves, 0 shares) signal quality to the algorithm"
+          "views 235 = 1.6x the account median (147.5)",
+          "average watch time covers ~35% of the clip -- strong retention, the main distribution signal for Reels/Shorts",
+          "engagement rate 0.85% at/above the account median (0.0%)",
+          "hook uses proven pattern(s): specific_number, big_stakes, conflict_or_challenge",
+          "2 interactions (2 likes, 0 saves, 0 shares) signal quality to the algorithm"
         ]
       },
-      "runner_up_url": "https://www.instagram.com/reel/DdwwGfXlL34/"
+      "runner_up_url": "https://www.instagram.com/reel/DezwI9ZjZ4k/"
     }
   }
 }
