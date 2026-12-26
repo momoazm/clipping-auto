@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -101,19 +102,28 @@ def purge_files(*paths):
             pass
 
 def _extract_json(text):
+    """Best-effort JSON from tool stdout: plain, fenced, or embedded in log noise.
+
+    Transcript/ranker tools occasionally emit markdown fences, preamble lines, or a
+    top-level array; a parse miss must degrade to fallback, never crash the run.
+    """
     text = (text or "").strip()
     if not text:
         return None
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
     try:
         return json.loads(text)
     except Exception:
         pass
-    i, j = text.find("{"), text.rfind("}")
-    if i != -1 and j != -1 and j > i:
-        try:
-            return json.loads(text[i:j + 1])
-        except Exception:
-            return None
+    decoder = json.JSONDecoder()
+    for i, ch in enumerate(text):
+        if ch in "{[":
+            try:
+                value, _ = decoder.raw_decode(text[i:])
+                return value
+            except Exception:
+                continue
     return None
 
 
@@ -164,8 +174,8 @@ def run_tool(script, *args):
         "prepare_upload_media.py": 240,
         "generate_hashtags.py": 120,
         "build_sfx.py": 120,
-        "host_public.py": 240,
-        "upload_youtube.py": 300,
+        "host_public.py": 90,
+        "upload_youtube.py": 180,
         # Must outlive upload_instagram's 420s Meta transcode poll + quota/permalink calls.
         "upload_instagram.py": 780,
         "upload_tiktok.py": 300,
@@ -173,14 +183,29 @@ def run_tool(script, *args):
         "send_whatsapp.py": 60,
     }
     timeout = tool_timeouts.get(script, 900)
+    # Own process group: subprocess.run(timeout=) kills only the direct child, then
+    # waits for pipe EOF -- a grandchild (curl/ffmpeg/host uploader) inheriting
+    # stdout keeps the pipe open and communicate() hangs forever (run #366: 1h53m
+    # at host_public.py despite its 240s timeout). Kill the whole group instead.
+    proc = subprocess.Popen(cmd, cwd=str(HERE), stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                            errors="replace", start_new_session=True)
     try:
-        proc = subprocess.run(cmd, cwd=str(HERE), capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        stdout, stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        raise RuntimeError(f"{script}: timed out after {timeout}s")
-    data = _extract_json(proc.stdout)
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            proc.kill()
+        try:
+            proc.communicate(timeout=10)
+        except Exception:
+            pass
+        raise RuntimeError(f"{script}: timed out after {timeout}s (process group killed)")
+    proc.stdout_text, proc.stderr_text = stdout, stderr
+    data = _extract_json(proc.stdout_text)
     if data is None:
-        raise RuntimeError(f"{script}: no JSON output (exit {proc.returncode}). stderr: {(proc.stderr or '')[-400:]}")
+        raise RuntimeError(f"{script}: no JSON output (exit {proc.returncode}). stderr: {(proc.stderr_text or '')[-400:]}")
     if isinstance(data, dict) and data.get("error"):
         raise ToolError(script, data)
     return data
@@ -1331,21 +1356,38 @@ def main():
         description = f"{hook}\n\n{hashtag_line}\n\n{credit_block}"
         ib_line = f"IB: {src_channel}"
 
-        # 2. Try YouTube (If this fails, log it but keep going!) -- needs a PUBLIC url,
-        # not the local path, since it now publishes via Zernio instead of OAuth.
+        # 2. Instagram FIRST: direct Buffer file upload needs no public hosting,
+        # so a hung/failing YouTube host leg can never delay or block IG delivery
+        # (run #366 hung 1h53m in host_public.py before IG was even attempted).
+        caption = f"{hook}\n\n{hashtag_line}\n\n{ib_line}"
+        ig_ok = False
+        if args.dry_run:
+            pass  # preview only; recorded below after the YouTube preview leg
+        elif "instagram" in summary.get("rate_limited_platforms", {}):
+            entry["instagram_error"] = "skipped after Zernio account rate limit"
+        else:
+            ig_ok = attempt_instagram_upload(short, caption, n, summary, entry,
+                                              public_url=None,
+                                              style=clip_style, experiment=is_experiment)
+        entry["instagram_uploaded"] = ig_ok
+
+        # 3. YouTube second, best-effort: needs a PUBLIC url via host_public.py.
+        # Circuit breakers: suspended channel, or one host failure this run, skips
+        # hosting for remaining clips instead of re-burning the host budget per clip.
         yt_ok = False
         public_url = None
         if "youtube" in summary.get("rate_limited_platforms", {}):
             entry["youtube_error"] = "skipped after Zernio account rate limit"
-        elif summary.get("youtube_unavailable"):
-            entry["youtube_error"] = "skipped: YouTube account suspended"
+        elif summary.get("youtube_unavailable") or os.environ.get("YOUTUBE_UNAVAILABLE") == "1":
+            entry["youtube_error"] = "skipped: YouTube account suspended/unavailable"
+        elif summary.get("host_public_failed"):
+            entry["youtube_error"] = "skipped: public hosting already failed this run"
         else:
             try:
                 host = run_tool("host_public.py", "--video", short)
                 public_url = host.get("url")
-                # No --tags here: the description already embeds hashtag_line, and
-                # upload_youtube folds --tags into the description too -- the duplicate
-                # hashtag blocks read as spam to YouTube (2026-08-24 analytics review).
+                if not public_url:
+                    raise RuntimeError("host_public.py returned no url")
                 up_args = ["upload_youtube.py", "--video-url", public_url, "--title", yt_title,
                            "--description", description,
                            "--privacy", args.privacy]
@@ -1361,12 +1403,11 @@ def main():
                 log(f"clip {n} YOUTUBE FAILED:", e)
                 note_rate_limit(summary, "youtube", e)
                 entry["youtube_error"] = str(e)
+                if "host_public" in str(e):
+                    summary["host_public_failed"] = str(e)[:300]
+                    _gh_warning("Public hosting failed -- skipping YouTube hosting for "
+                                "remaining clips this run (Instagram already delivered).")
                 if platform_account_suspended(e):
-                    # YouTube answered 403 authenticatedUserAccountSuspended for the whole
-                    # channel (checked 2026-10-21: https://www.youtube.com/@itsmomoclips 404s).
-                    # No retry can fix a suspended account, so stop burning host uploads and
-                    # YouTube calls for the rest of this run and make the reason loud -- while
-                    # still letting the Instagram side of the same clip publish.
                     summary["youtube_unavailable"] = {
                         "reason": "authenticatedUserAccountSuspended",
                         "detail": "YouTube reports the connected channel as suspended; "
@@ -1375,21 +1416,11 @@ def main():
                     _gh_warning("YouTube account suspended -- skipping YouTube for the "
                                 "remaining clips this run (Instagram still publishes).")
         entry["youtube_uploaded"] = yt_ok
-            
+
         if args.dry_run:
             summary["uploaded"].append({"clip": n, "preview": True})
             continue
-            
-        # 3. Try Instagram (This will now run even if YouTube fails)
-        caption = f"{hook}\n\n{hashtag_line}\n\n{ib_line}"
-        if "instagram" in summary.get("rate_limited_platforms", {}):
-            entry["instagram_error"] = "skipped after Zernio account rate limit"
-            ig_ok = False
-        else:
-            ig_ok = attempt_instagram_upload(short, caption, n, summary, entry,
-                                              public_url=public_url,
-                                              style=clip_style, experiment=is_experiment)
-        entry["instagram_uploaded"] = ig_ok
+
         tiktok_ok = attempt_tiktok_upload(short, caption, n, summary, entry,
                                            os.environ.get("TIKTOK_PRIVACY", "PUBLIC_TO_EVERYONE"))
         entry["tiktok_uploaded"] = tiktok_ok
