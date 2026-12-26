@@ -1,7 +1,7 @@
 {
-  "count": 0,
-  "counted_on": null,
+  "count": 1,
+  "counted_on": "2026-12-26",
   "last_detail": "No source produced the required high-resolution clips; no video was published.",
-  "updated_at": "2026-12-24T20:04:36.939501+00:00",
+  "updated_at": "2026-12-26T07:47:52.786208+00:00",
   "last_alert_at": "2026-12-09T01:29:59.983063+00:00"
 }
