@@ -203,6 +203,13 @@ def run_tool(script, *args):
             pass
         raise RuntimeError(f"{script}: timed out after {timeout}s (process group killed)")
     proc.stdout_text, proc.stderr_text = stdout, stderr
+    # Surface child [download] route logs: stderr is captured, so without this
+    # the Actions log shows no route evidence at all (#369: Invidious attempt
+    # invisible, only final yt-dlp bot-wall error). Filtered to [download]
+    # lines only -- no secret-bearing output is echoed.
+    for _line in (stderr or "").splitlines():
+        if "[download]" in _line:
+            log(" ", _line.strip()[:300])
     data = _extract_json(proc.stdout_text)
     if data is None:
         raise RuntimeError(f"{script}: no JSON output (exit {proc.returncode}). stderr: {(proc.stderr_text or '')[-400:]}")

@@ -399,6 +399,8 @@ def main():
                 if "Requested format is not available" in msg:
                     degraded = True     # nothing >= floor offered on this route -> bot-degraded ladder
                 last_err = f"[{route}] {msg}"
+                print(f"[download] yt-dlp [{route}] failed: {msg[:200]}",
+                      file=sys.stderr, flush=True)
                 continue
             # Belt-and-suspenders floor check (a muxed fallback could still slip a low one through).
             got_h = inf.get("height") or 0
@@ -414,11 +416,28 @@ def main():
             break
         return info, final_path, degraded, last_err
 
-    # Route order: in Actions (YTDLP_PROXY/WARP set) yt-dlp is bot-walled at
-    # metadata on every route (#368: 5/5 sources), so Invidious goes FIRST and
-    # yt-dlp is the fallback. Locally (residential, no proxy) yt-dlp wins the
-    # sharper 1440/2160 ladder first, capped so Invidious still gets budget.
-    invidious_first = bool(proxy) or os.environ.get("INVIDIOUS_FIRST", "").strip().lower() in ("1", "true", "yes")
+    # Route order: in GitHub Actions yt-dlp is bot-walled at metadata on every
+    # route (#368: 5/5 sources; #369 again, no Invidious attempt logged), so
+    # Invidious goes FIRST and yt-dlp is the fallback. Do NOT gate this on
+    # YTDLP_PROXY alone (#369: proxy env apparently absent/differently named in
+    # the run step, so the gate never fired) -- GITHUB_ACTIONS/CI are set by
+    # the runner itself and cannot be forgotten in workflow env. Locally
+    # (residential, no CI/proxy) yt-dlp wins the sharper 1440/2160 ladder
+    # first, capped so Invidious still gets budget. INVIDIOUS_FIRST=1 forces
+    # Invidious first anywhere; INVIDIOUS_FIRST=0 forces yt-dlp first.
+    _inv_first_env = os.environ.get("INVIDIOUS_FIRST", "").strip().lower()
+    _in_ci = (os.environ.get("GITHUB_ACTIONS", "").strip().lower() == "true"
+              or os.environ.get("CI", "").strip().lower() in ("1", "true", "yes"))
+    if _inv_first_env in ("1", "true", "yes"):
+        invidious_first = True
+    elif _inv_first_env in ("0", "false", "no"):
+        invidious_first = False
+    else:
+        invidious_first = _in_ci or bool(proxy)
+    print(f"[download] route order={'invidious-first' if invidious_first else 'yt-dlp-first'} "
+          f"ci={_in_ci} proxy_set={bool(proxy)} "
+          f"invidious_enabled={_invidious_enabled()}",
+          file=sys.stderr, flush=True)
     info = final_path = None
     degraded, last_err = False, None
 
@@ -435,13 +454,13 @@ def main():
         info, final_path, last_err = try_invidious(lo)
         if info is None:
             info, final_path, degraded, err2 = try_chain(lo)
-            last_err = err2 or last_err
+            last_err = " ; ".join(e for e in (last_err, err2) if e)
     else:
         yt_deadline = min(deadline, time.monotonic() + 150.0)
         info, final_path, degraded, last_err = try_chain(lo, yt_deadline)
         if info is None:
             info, final_path, err2 = try_invidious(lo)
-            last_err = err2 or last_err
+            last_err = " ; ".join(e for e in (last_err, err2) if e)
 
     # Cloud runners since 2026-07-09: YouTube can wall EVERY datacenter route down to a
     # <=360p ladder. YTDLP_DEGRADED_MIN=<height> opts in to a SECOND pass that accepts the
