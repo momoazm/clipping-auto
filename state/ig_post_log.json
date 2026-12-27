@@ -3349,6 +3349,78 @@
           "effects": "full"
         }
       }
+    },
+    {
+      "post_id": "6b313b50cd21efd262a232ad",
+      "posted_at": "2026-12-27T16:23:41.939399+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "01",
+        "hook": "I Surprised Drive-Thru Workers With $500 Each!",
+        "hook_signal_score": 53,
+        "duration_sec": 21.84,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "overlay_lang": "en",
+        "cliffhanger_cut": false,
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -20.4,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b313d78099bea9d0318899d",
+      "posted_at": "2026-12-27T16:34:04.127761+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "02",
+        "hook": "I Gave My Friends 5 Minutes To Grab Whatever They Want!",
+        "hook_signal_score": 53,
+        "duration_sec": 22.28,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "overlay_lang": "en",
+        "cliffhanger_cut": false,
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -18.4,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b313f83099bea9d0319ab7c",
+      "posted_at": "2026-12-27T16:41:36.181879+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "03",
+        "hook": "Handing Out Nintendo Switches At A Drive-Thru!",
+        "hook_signal_score": 43,
+        "duration_sec": 23.165,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "overlay_lang": "ar",
+        "cliffhanger_cut": true,
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -22.0,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
     }
   ]
 }
