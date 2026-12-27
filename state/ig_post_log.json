@@ -3421,6 +3421,78 @@
           "effects": "full"
         }
       }
+    },
+    {
+      "post_id": "6b31750dbecfa982019e7722",
+      "posted_at": "2026-12-27T20:30:03.810306+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "01",
+        "hook": "He Offered $100,000 To Quit Right Now!",
+        "hook_signal_score": 80,
+        "duration_sec": 35.88,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "overlay_lang": "en",
+        "cliffhanger_cut": true,
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -17.9,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b317745ff2c8162da8a4b91",
+      "posted_at": "2026-12-27T20:39:31.483590+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "02",
+        "hook": "He Won $10,000 Out Of Nowhere!",
+        "hook_signal_score": 66,
+        "duration_sec": 35.38,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "overlay_lang": "ar",
+        "cliffhanger_cut": true,
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -20.2,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
+    },
+    {
+      "post_id": "6b31793bcd21efd262bb588e",
+      "posted_at": "2026-12-27T20:47:52.933279+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "03",
+        "hook": "$1M AT STAKE: He Actually Picked Up A Bowling Ball With A Plunger?!",
+        "hook_signal_score": 50,
+        "duration_sec": 35.82,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "overlay_lang": "ar",
+        "cliffhanger_cut": true,
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -22.1,
+          "music_volume": 0.0,
+          "effects": "full"
+        }
+      }
     }
   ]
 }
