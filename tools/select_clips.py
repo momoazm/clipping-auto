@@ -37,8 +37,10 @@ SYSTEM = (
 PROMPT_TMPL = """From the transcript below, choose the {count} BEST standalone clips for vertical Shorts.
 
 The hook is the most important factor for virality. For each clip:
-- It MUST open on the most scroll-stopping line in the FIRST ~1.5 seconds — no setup, no slow
-  intro, no "so basically". Start ON the payoff/tension, not the run-up to it.
+- MID-ACTION COLD OPEN: it MUST open mid-action / mid-reaction in the FIRST ~1.5 seconds —
+  no setup, no slow intro, no "so basically", no host explaining the rules. Start ON the
+  payoff/tension (a scream, an elimination, money changing hands), not the run-up to it.
+  If the moment needs context, the title carries it, not the first seconds.
 - The strongest hooks here are: a curiosity gap (a question the viewer needs answered), high
   stakes or a big number ("$1,000,000", "last person to leave"), a shocking/surprising turn,
   visible conflict or competition, or a raw emotional peak. Pick the moment with the most of these.
@@ -53,8 +55,11 @@ The hook is the most important factor for virality. For each clip:
 - It must be a self-contained thought that makes sense with NO prior context.
 - For comedy/MrBeast moments, include only enough setup to understand the joke (usually 0.75-1.5
   seconds), then keep the full reaction/punchline. Do not cut away at the first laugh or reveal.
-- Cut cleanly: don't start mid-word or end before the payoff lands. End on a punchline,
-  resolution, or a cliffhanger that rewards finishing (which lifts completion + loops).
+- Cut cleanly: don't start mid-word. Normally end on a punchline/resolution; but flag
+  "cliffhanger_candidate": true when the moment has a clear payoff beat that could be
+  withheld (a reveal, elimination, or win/lose result in the final seconds) -- roughly
+  1 in 3 clips will be cut abruptly just before that payoff to drive comments. Still
+  return the FULL span including the payoff; the trim happens downstream.
 - Target length about {target} seconds; HARD MAX {maxs} seconds. Shorter, tighter clips finish
   more often — prefer the tightest cut that still delivers the full moment; never exceed the max.
 - Performance rule from the account's strongest Instagram posts: prefer a complete 28-45 second
@@ -66,7 +71,9 @@ For each clip also write:
 - "hook": the verbatim opening line(s) the clip starts on.
 - "suggested_title": a curiosity-driven title (<=80 chars) that makes the click feel mandatory —
   tease the payoff, don't spoil it. Put the main keyword (person, challenge, or prize) within
-  the FIRST 40 characters so the title classifies with the spoken hook.
+  the FIRST 40 characters so the title classifies with the spoken hook. STAKES NUMBER: if a
+  money amount, player count, or time limit is spoken in the clip, that exact number MUST
+  appear in the title (e.g. "$5,000,000", "100 players") -- never invent one.
 - "emphasis_words": the 2-4 highest-impact words/numbers in the clip (drive caption pop + zoom).
 - Titles must be factually grounded in the words actually spoken. Never reverse who acts or
   who benefits; if someone drops and the remaining players' odds improve, do not say quitting
@@ -83,7 +90,7 @@ Return ONLY a JSON object, no prose, no markdown fences, in exactly this shape:
   {{"start": <sec>, "end": <sec>, "hook": "<the opening line, verbatim-ish>",
     "reason": "<one short sentence why it'll perform>", "virality_score": <0-100 int>,
     "suggested_title": "<punchy factual <=80 char title>", "focus_mode": "action|speaker",
-    "emphasis_words": ["word1","word2"]}}
+    "cliffhanger_candidate": true|false, "emphasis_words": ["word1","word2"]}}
 ]}}
 Order the clips best-first by virality_score."""
 
@@ -692,9 +699,10 @@ def snap_to_words(words, start, end, target_secs, max_secs, min_secs=20):
     if not words:
         return start, end
     start_w = min(words, key=lambda w: abs(w["start"] - start))
-    # A tiny lead-in makes a selected joke/reveal understandable without bringing back the old
-    # slow setup. The LLM still owns the moment; this only prevents a hard cut on the first word.
-    s = max(0.0, start_w["start"] - 0.85)
+    # Mid-action cold open (2026-12-27): only a breath of lead-in (0.3s, was 0.85s) so the
+    # clip starts ON the action/reaction, not on the setup before it. Still prevents a
+    # hard cut clipping the first word's attack.
+    s = max(0.0, start_w["start"] - 0.3)
 
     desired = end - s
     if desired < min_secs:        # model gave a degenerate/near-zero span
@@ -941,6 +949,7 @@ def main():
             "focus_mode": focus_mode,
             "action_anchor": action_anchor,
             "emphasis_words": c.get("emphasis_words", []),
+            "cliffhanger_candidate": bool(c.get("cliffhanger_candidate")),
         })
 
     # Drop overlaps (keep higher score / earlier), sort best-first.

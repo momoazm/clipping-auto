@@ -27,14 +27,15 @@ import select_clips as sc
 # Deliberately NO generic filler (#viral/#fyp/#foryou/#trending): 2026 Shorts/Reels
 # research + our own reviews show 3-5 hyper-relevant tags beat generic stuffing for
 # initial classification, and filler dilutes the topic signal.
-BASE = [
-    "shorts", "youtubeshorts", "shortsfeed", "shortsvideo", "mrbeast",
-    "mrbeastshorts", "beast", "challenge", "money", "funny", "entertainment",
-]
+# 2026-12-27: the #shorts/youtubeshorts/shortsfeed block is gone -- it made every
+# caption read as the same template and diluted the topic signal. LLM-specific
+# tags now lead the merge; BASE is only a niche fallback floor.
+BASE = ["mrbeast", "beastgames", "moneychallenge"]
 
 # Generic filler never ships, even if the LLM returns it.
 BANNED = {"viral", "viralshorts", "trending", "trendingshorts", "fyp", "foryou",
-          "foryoupage"}
+          "foryoupage", "shorts", "youtubeshorts", "shortsfeed", "shortsvideo",
+          "mrbeastshorts", "beast", "funny", "entertainment", "reels", "explore"}
 
 PROMPT = """Generate 10-14 YouTube HASHTAGS for a short vertical clip.
 Rules: lowercase; letters/numbers only (no '#', no spaces, no punctuation); each a single
@@ -85,7 +86,7 @@ def main():
             errors["parse"] = str(e)
 
     seen, merged = set(), []
-    for t in BASE + llm_tags:
+    for t in llm_tags + BASE:
         if t and t not in seen and t not in BANNED:
             seen.add(t)
             merged.append(t)

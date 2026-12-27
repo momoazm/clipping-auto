@@ -226,6 +226,32 @@ def channel_latest(url, depth):
     return out
 
 
+# Freshness preference (2026-12-27): while a moment is trending (Beast Games /
+# the $5M prize), a source whose title names it beats a merely-newer upload from
+# a bigger channel. Keywords are config-driven (config/channels.json
+# "freshness_keywords"); empty list disables the boost entirely.
+DEFAULT_FRESHNESS_KEYWORDS = ["beast games", "$5,000,000", "5,000,000", "$5 million"]
+
+
+def freshness_score(title, keywords):
+    """How many trending-moment keywords a source title hits (0 = no boost)."""
+    haystack = str(title or "").lower()
+    return sum(1 for kw in (keywords or []) if str(kw).lower() in haystack)
+
+
+def rank_fresh_candidates(candidates, keywords):
+    """Order (channel_rank, position, entry) candidates: freshness first.
+
+    A keyword hit outranks channel rank and recency; ties keep the existing
+    subscriber-rank / newest-first order, so with no hits this is a no-op.
+    """
+    # Boost only inside the first 10 positions per channel: a trending title
+    # deep in ancient backlog must not jump genuinely recent uploads.
+    return sorted(candidates,
+                  key=lambda c: (-(freshness_score(c[2].get("title"), keywords)
+                                   if c[1] < 10 else 0), c[0], c[1]))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=None)
@@ -286,9 +312,12 @@ def main():
               "remaining_clips": record.get("remaining_clips")})
         return
 
-    # Phase 1: each channel's NEWEST upload only, in subscriber-rank order. First channel
-    # whose newest isn't already used wins; if it is used, drop to the next big channel.
-    for ch in channels:
+    # Phase 1: each channel's NEWEST upload, freshness-ranked: a newest upload
+    # naming the trending moment (Beast Games / $5M) beats a newer-but-generic
+    # upload from a bigger channel; no keyword hits = old subscriber-rank order.
+    keywords = cfg.get("freshness_keywords", DEFAULT_FRESHNESS_KEYWORDS)
+    newest = []
+    for rank, ch in enumerate(channels):
         try:
             entries = channel_latest(ch["url"], depth)
             cache[ch["name"]] = entries
@@ -297,10 +326,14 @@ def main():
             cache[ch["name"]] = []
             continue
         if entries and entries[0]["id"] not in skip:
-            v = entries[0]
-            emit({"video_id": v["id"], "url": v["url"], "title": v["title"],
-                  "channel": ch["name"], "reason": "newest upload"})
-            return
+            newest.append((rank, 0, entries[0]))
+    if newest:
+        rank, _pos, v = rank_fresh_candidates(newest, keywords)[0]
+        reason = ("newest upload (trending-moment match)"
+                  if freshness_score(v.get("title"), keywords) else "newest upload")
+        emit({"video_id": v["id"], "url": v["url"], "title": v["title"],
+              "channel": channels[rank]["name"], "reason": reason})
+        return
 
     # Phase 2: curated popular fallback.
     for vid in cfg.get("popular_fallback", []):
@@ -310,14 +343,21 @@ def main():
                   "reason": "no new uploads anywhere; curated popular video"})
             return
 
-    # Phase 3: deeper recent backlog per channel (rank order), last resort.
-    for ch in channels:
-        for v in cache.get(ch["name"], []):
-            if v["id"] not in skip:
-                emit({"video_id": v["id"], "url": v["url"], "title": v["title"],
-                      "channel": ch["name"],
-                      "reason": "recent backlog (no brand-new uploads)"})
-                return
+    # Phase 3: deeper recent backlog, freshness-ranked within the first 10 per
+    # channel (a trending-moment backlog video beats a generic newer one, but
+    # ancient backlog never jumps the queue); no hits = old rank order.
+    backlog = [(rank, pos, v)
+               for rank, ch in enumerate(channels)
+               for pos, v in enumerate(cache.get(ch["name"], []))
+               if v["id"] not in skip]
+    if backlog:
+        rank, _pos, v = rank_fresh_candidates(backlog, keywords)[0]
+        reason = ("recent backlog (trending-moment match)"
+                  if freshness_score(v.get("title"), keywords)
+                  else "recent backlog (no brand-new uploads)")
+        emit({"video_id": v["id"], "url": v["url"], "title": v["title"],
+              "channel": channels[rank]["name"], "reason": reason})
+        return
 
     # Report HOW DEEP the scan went, not just that it came up empty: the per-channel
     # listed/free counts make a too-shallow scan obvious instead of reading like a drought.

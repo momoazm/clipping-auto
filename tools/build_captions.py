@@ -221,8 +221,12 @@ def group_screens(words, per_screen):
     return screens
 
 
+def is_arabic(text):
+    return bool(re.search(r"[\u0600-\u06FF]", str(text or "")))
+
+
 def build_ass(words, style, animate, hook=None, hook_secs=1.6,
-              total=None, cta_secs=0.0, cta_text=""):
+              total=None, cta_secs=0.0, cta_text="", hook_font=None):
     primary = hex_to_ass(style["primary_color"])
     highlight = hex_to_ass(style["highlight_color"])
     outline = hex_to_ass(style["outline_color"])
@@ -258,7 +262,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Caps,{font},{size},{primary},{highlight},{outline},&H64000000,{bold},0,0,0,100,100,0,0,1,{out_px},{shadow},2,80,80,{margin_v},1
-Style: Hook,{font},{hook_size},{highlight},{highlight},{outline},&H64000000,{bold},0,0,0,100,100,0,0,1,{out_px + 2},{shadow},8,110,110,{hook_margin},1
+Style: Hook,{hook_font or font},{hook_size},{highlight},{highlight},{outline},&H64000000,{bold},0,0,0,100,100,0,0,1,{out_px + 2},{shadow},8,110,110,{hook_margin},1
 Style: CTA,{font},{min(80, int(size * 0.65))},{highlight},{highlight},{outline},&H64000000,{bold},0,0,0,100,100,0,0,1,{out_px},{shadow},2,60,60,150,1
 
 [Events]
@@ -279,8 +283,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     events = []
     if hook:
-        htext = esc(hook.upper() if upper else hook)
-        if palette:
+        # Arabic overlay cohort: no uppercase (no such thing in Arabic) and NO
+        # per-word colour tags -- interleaved ASS override codes break libass
+        # bidi ordering. One plain line-wrap, single colour, RTL-safe. The
+        # hook font is overridden by the caller (Anton has no Arabic glyphs).
+        arabic = is_arabic(hook)
+        htext = esc(hook if arabic else (hook.upper() if upper else hook))
+        if arabic and hook_lines:
+            htext = "\\N".join(esc(" ".join(line)) for line in hook_lines)
+        elif palette:
             htext = render_hook(hook, palette, uppercase=upper, hook_size=hook_size,
                                 lines=hook_lines)
         persistent = str(style.get("hook_mode", "")).lower() == "persistent"
@@ -334,6 +345,8 @@ def main():
                         help="Caption preset from config/caption_styles.json "
                              "(default = config default_style, or CLIP_CAPTION_STYLE")
     parser.add_argument("--hook", default=None, help="Hook title-card text for the clip opening")
+    parser.add_argument("--hook-font", default=None,
+                        help="Font override for the hook banner only (Arabic overlay cohort)")
     parser.add_argument("--hook-secs", type=float, default=1.6,
                         help="How long the hook card stays up (short cold-open; default 1.6s)")
     parser.add_argument("--cta", dest="cta", action="store_true", default=True,
@@ -374,7 +387,7 @@ def main():
     ass_text, line_count = build_ass(words, style, animate,
                                      hook=args.hook, hook_secs=args.hook_secs,
                                      total=total, cta_secs=args.cta_secs if args.cta else 0.0,
-                                     cta_text=args.cta_text)
+                                     cta_text=args.cta_text, hook_font=args.hook_font)
 
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(ass_text)

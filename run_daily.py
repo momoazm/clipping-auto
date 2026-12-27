@@ -21,6 +21,7 @@ DELIVERY_COOLDOWNS = HERE / "state" / "delivery_cooldowns.json"
 sys.path.insert(0, str(TOOLS))
 from _common import log_ig_post  # noqa: E402
 import build_captions  # noqa: E402  (default caption preset resolution)
+import clip_variants  # noqa: E402  (deterministic cohort/hook/caption logic)
 import select_clips  # noqa: E402  (title QA helpers, shared with the selector)
 # Crash-safe local ledger: written the instant a source is picked, BEFORE any heavy
 # download/transcribe/render/upload. Untracked + gitignored for local runs, while the
@@ -41,10 +42,8 @@ KEEP_RENDERED_CLIPS = os.environ.get("KEEP_RENDERED_CLIPS") == "1"
 # Hashtags improve discovery but are not a delivery prerequisite. Keep a deterministic
 # fallback so a slow or unavailable LLM provider cannot discard an otherwise-rendered clip.
 # Same no-filler rule as generate_hashtags.BASE (2026 Shorts/Reels research).
-FALLBACK_HASHTAGS = [
-    "shorts", "youtubeshorts", "shortsfeed", "shortsvideo", "mrbeast",
-    "mrbeastshorts", "beast", "challenge", "money", "funny", "entertainment",
-]
+# Niche floor only (2026-12-27): no #shorts block -- see clip_variants.
+FALLBACK_HASHTAGS = ["mrbeast", "beastgames", "moneychallenge"]
 
 # Titles that get the post itself removed: proven 2026-09-20 on the streamer channel
 # (YouTube pulled the upload within minutes and Instagram refused processing when the
@@ -733,6 +732,8 @@ def attempt_instagram_upload(short_path, caption, clip_num, summary_dict, entry_
                                  "duration_sec": entry_dict.get("duration_sec"),
                                  "focus_mode": entry_dict.get("focus_mode"),
                                  "hook_variant": entry_dict.get("hook_variant"),
+                                 "overlay_lang": entry_dict.get("overlay_lang"),
+                                 "cliffhanger_cut": entry_dict.get("cliffhanger_cut"),
                                  "audio": entry_dict.get("audio")})
         return bool(media_id)
     except Exception as e:
@@ -1241,6 +1242,29 @@ def main():
                 summary["warnings"].append({"clip": n, "stage": "title_qa",
                                             "error": f"unusable title: {title_problem}"})
                 continue
+        # Deterministic growth variants (2026-12-27, tools/clip_variants.py):
+        # 1-in-3 cliffhanger cut, small Arabic-overlay cohort, stakes-number
+        # hook prefix. Same clip -> same cohort on every re-run; logged below.
+        variant = clip_variants.clip_variant(src.get("video_id"), clip.get("start"))
+        evidence = clip_transcript_snippet(clip, 1200)
+        hook = clip_variants.stakes_hook(hook, evidence, src_title)
+        if select_clips.title_quality_problem(hook):
+            hook = clip.get("suggested_title") or clip.get("hook") or hook
+        overlay_hook = hook
+        if variant["overlay_lang"] == "ar":
+            overlay_hook = clip_variants.arabic_hook(hook, evidence, src_title)
+        render_end = clip["end"]
+        if variant["cliffhanger_cut"]:
+            transcript = load_json(TMP / "transcript.json", {})
+            words = transcript.get("words") if isinstance(transcript, dict) else []
+            trimmed = clip_variants.cliffhanger_end(clip["start"], clip["end"], words)
+            if trimmed:
+                render_end = trimmed
+                log(f"clip {n}: cliffhanger cohort -> end {clip['end']}s cut to {render_end}s "
+                    "(payoff withheld)")
+        variant["cliffhanger_applied"] = render_end != clip["end"]
+        log(f"clip {n}: variant overlay={variant['overlay_lang']} "
+            f"cliffhanger={variant['cliffhanger_applied']} hook={hook!r}")
         short = str(TMP / f"short_{n}.mp4")
 
         # Weekly style experiment (2026-07-12): the FIRST clip of whichever daily run
@@ -1275,7 +1299,7 @@ def main():
             caps = str(TMP/f"caps_{n}.ass")
 
             reframe_args = ["reframe_crop.py", "--in", src_path, "--start", clip["start"],
-                            "--end", clip["end"], "--out", reframed]
+                            "--end", render_end, "--out", reframed]
             # Transcript-backed physical events (leaving, elimination, grabbing, alarms,
             # rescues, etc.) need the action in frame. The default active-speaker tracker can
             # otherwise follow a nearby reaction face at the exact moment of the payoff.
@@ -1302,8 +1326,14 @@ def main():
                 else:  # action clip: bands captions would misplace on tracked crop
                     clip_style = build_captions.default_style_name()
             run_tool(*reframe_args)
-            run_tool("plan_effects.py", "--start", clip["start"], "--end", clip["end"], "--emphasis", ",".join(clip.get("emphasis_words", [])), "--out", cues)
-            run_tool("build_captions.py", "--start", clip["start"], "--end", clip["end"], "--style", clip_style, "--hook", hook, "--out", caps)
+            run_tool("plan_effects.py", "--start", clip["start"], "--end", render_end, "--emphasis", ",".join(clip.get("emphasis_words", [])), "--out", cues)
+            caption_args = ["build_captions.py", "--start", clip["start"], "--end", render_end,
+                            "--style", clip_style, "--hook", overlay_hook, "--out", caps]
+            if variant["overlay_lang"] == "ar":
+                # Anton has no Arabic glyphs; libass needs a real Arabic face.
+                caption_args += ["--hook-font",
+                                 os.environ.get("CLIP_ARABIC_FONT", "Noto Sans Arabic")]
+            run_tool(*caption_args)
             render_meta = run_tool(
                 "render_clip.py", "--in", reframed, "--captions", caps, "--cues", cues,
                 "--out", short, "--max-secs", maxs, "--music", "auto", "--adaptive-music",
@@ -1338,6 +1368,10 @@ def main():
         entry["hook_signal_score"] = clip.get("hook_signal_score")
         entry["focus_mode"] = clip.get("focus_mode")
         entry["hook_variant"] = hook_variant(clip, hook)
+        # Variant read-back: which cohort this post belongs to (A/B metric join).
+        entry["overlay_lang"] = variant["overlay_lang"]
+        entry["cliffhanger_cut"] = variant["cliffhanger_applied"]
+        entry["render_end"] = render_end
         entry["audio"] = {
             key: render_meta.get(key)
             for key in ("music", "music_mode", "source_mean_volume_db", "music_volume", "effects")
@@ -1346,27 +1380,27 @@ def main():
         if tags.get("provider") is None:
             entry["hashtags_fallback"] = True
 
-        # Richer metadata than a bare hook: "#Shorts" in the title (kept under YouTube's
-        # 100-char limit), hashtags in the description where YouTube surfaces them, and a
-        # source credit (standard clip-channel etiquette): "Credit:" + the source link in the
-        # YouTube description, and an "IB: <creator>" line on the Instagram/TikTok captions.
+        # Caption (2026-12-27): hook + arguable question prompt + exactly 3 niche
+        # hashtags. The old "#Shorts" title suffix, 5-tag block and "IB: <creator>"
+        # line made every post read as one template (duplicate-content risk, zero
+        # comments). Source credit stays in the YouTube description only.
         tag_list = tags.get("hashtags", [])
-        yt_title = hook if len(hook) > 92 else f"{hook} #Shorts"
-        # Tight, relevant tag set (2026 Shorts/Reels research: 3-5 hyper-relevant tags beat
-        # generic stuffing for classification; filler is already banned in generate_hashtags).
-        hashtag_line = " ".join(f"#{t}" for t in tag_list[:5])
+        yt_title = hook[:100]
+        niche = clip_variants.niche_hashtags(tag_list, hook, snippet)
+        hashtag_line = " ".join(f"#{t}" for t in niche)
         src_channel = (src.get("channel") or "MrBeast").strip() or "MrBeast"
         src_url = (src.get("url") or "").strip()
         credit_block = f"Credit: {src_channel}"
         if src_url:
             credit_block += f"\nSource: {src_url}"
         description = f"{hook}\n\n{hashtag_line}\n\n{credit_block}"
-        ib_line = f"IB: {src_channel}"
 
         # 2. Instagram FIRST: direct Buffer file upload needs no public hosting,
         # so a hung/failing YouTube host leg can never delay or block IG delivery
         # (run #366 hung 1h53m in host_public.py before IG was even attempted).
-        caption = f"{hook}\n\n{hashtag_line}\n\n{ib_line}"
+        caption = clip_variants.build_caption(
+            hook, tag_list, src.get("video_id"), clip.get("start"),
+            overlay_lang=variant["overlay_lang"], evidence=snippet)
         ig_ok = False
         if args.dry_run:
             pass  # preview only; recorded below after the YouTube preview leg
