@@ -170,3 +170,27 @@ def log_ig_post(post_id, style=None, experiment=False, context=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+# --- Experiment ledger (daily tests, 2026-12-28 batch) -----------------------
+# Append-only JSONL, one row per confirmed Instagram publish. This is the
+# experiment source of truth (treatment + co-treatments + source segment);
+# ig_post_log.json stays for backward compatibility. Rows are never edited;
+# corrections are new rows with supersedes=<row_id>. The workflow commits
+# state/experiment_ledger.jsonl alongside ig_post_log.json.
+
+def log_experiment_ledger(row):
+    import datetime
+    import uuid
+    record = dict(row or {})
+    record.setdefault("row_id", uuid.uuid4().hex)
+    record.setdefault("schema_version", 1)
+    record.setdefault("repo", "clipping-auto")
+    record.setdefault("account", "@mrbeasteg")
+    record.setdefault("recorded_at",
+                      datetime.datetime.now(datetime.timezone.utc).isoformat())
+    path = REPO_ROOT / "state" / "experiment_ledger.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return record["row_id"]

@@ -65,12 +65,35 @@ def arabic_overlay_pct(env=None):
         return 25
 
 
+def cliffhanger_enabled(env=None):
+    """CLIP_CLIFFHANGER_ENABLED=0 kills the 1-in-3 cliffhanger cohort
+    (it previously had no kill switch). Default on."""
+    raw = str((env if env is not None else os.environ).get(
+        "CLIP_CLIFFHANGER_ENABLED", "")).strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def caption_v2_enabled(env=None):
+    """CLIP_CAPTION_V2_ENABLED=0 kills the question-prompt caption back to
+    hook + hashtags. Default on."""
+    raw = str((env if env is not None else os.environ).get(
+        "CLIP_CAPTION_V2_ENABLED", "")).strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
 def clip_variant(source_id, start, env=None):
-    """The deterministic variant assignment for one clip (logged per post)."""
+    """The deterministic variant assignment for one clip (logged per post).
+
+    cliffhanger_assigned = cohort AND kill switch on; the caller logs
+    cliffhanger_applied separately (assigned-but-too-short clips must not
+    silently join the control arm in the read).
+    """
     cliff_bucket = _bucket("cliffhanger", source_id, start)
     arabic_bucket = _bucket("arabic-overlay", source_id, start)
+    assigned = cliff_bucket % 3 == 0 and cliffhanger_enabled(env)
     return {
-        "cliffhanger_cut": cliff_bucket % 3 == 0,   # exactly 1-in-3
+        "cliffhanger_cut": assigned,   # legacy name, = assigned
+        "cliffhanger_assigned": assigned,
         "cliffhanger_bucket": cliff_bucket,
         "overlay_lang": "ar" if arabic_bucket < arabic_overlay_pct(env) else "en",
         "arabic_bucket": arabic_bucket,
@@ -213,12 +236,19 @@ def niche_hashtags(tag_list, hook="", evidence="", count=3):
     return picked[:count]
 
 
-def build_caption(hook, tag_list, source_id, start, overlay_lang="en", evidence=""):
+def build_caption(hook, tag_list, source_id, start, overlay_lang="en",
+                  evidence="", prompt_override=None, env=None):
     """IG/TikTok caption: hook + question prompt + 3 niche hashtags.
 
     No #shorts block, no "IB:" line -- both made every post read as the same
     template. Source credit stays in the YouTube description (run_daily).
+    prompt_override is the daily-test mechanic prompt (flag/A-B/score);
+    CLIP_CAPTION_V2_ENABLED=0 drops the prompt line entirely (kill switch).
+    The variant tag itself never goes in the public caption.
     """
-    prompt = question_prompt(source_id, start, overlay_lang, hook, evidence)
     tags = " ".join(f"#{t}" for t in niche_hashtags(tag_list, hook, evidence))
+    if not caption_v2_enabled(env):
+        return f"{hook}\n\n{tags}"
+    prompt = prompt_override or question_prompt(
+        source_id, start, overlay_lang, hook, evidence)
     return f"{hook}\n\n{prompt}\n\n{tags}"

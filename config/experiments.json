@@ -1,0 +1,109 @@
+{
+  "_note": "Daily-test registry for @mrbeasteg (clipping-auto), batch 2026-12-29..2027-01-04. Source of truth for assignment is tools/daily_tests.py (CALENDAR/FEATURES); this file is the human/weekly-job registry mirror. Keep the two in sync when promoting/retiring. Kill switches are env/repo Variables, not this file.",
+  "baseline": {
+    "comments_per_30_reels": 0,
+    "engagement_rate": 0.0058,
+    "global_kill": ">=2 zero-view clips in a day or Account Status recommendation ineligibility -> stop mechanic, revert, escalate originality check",
+    "median_views": 138,
+    "promising": "cohort ER >= 1.2% or >= 2 comments; winner retested a second day before promotion",
+    "zero_view_per_30_reels": 0
+  },
+  "calendar": {
+    "2026-12-29": "country_bracket",
+    "2026-12-30": "rps_odds",
+    "2026-12-31": "blind_rank",
+    "2027-01-01": "send_dilemma",
+    "2027-01-02": "voiceover_verdict",
+    "2027-01-03": "guess_amount",
+    "2027-01-04": "beast_math_save"
+  },
+  "champion_features": [
+    "cold-open",
+    "stakes-number-hook",
+    "cliffhanger-cut-1in3",
+    "arabic-overlay-25pct",
+    "question-caption-3-tags",
+    "source-freshness",
+    "hybrid-bands-tracked-crop"
+  ],
+  "champion_id": "champion-2026-12-27",
+  "features": [
+    {
+      "added": "2026-12-28",
+      "cooldown_until": null,
+      "feature_id": "country_bracket",
+      "implemented": true,
+      "retired_at": null,
+      "status": "candidate",
+      "variant": "mrbeast_1229_country_bracket",
+      "version": 1
+    },
+    {
+      "added": "2026-12-28",
+      "cooldown_until": null,
+      "feature_id": "rps_odds",
+      "hook_note": "freeze-frame + countdown ring render support needed",
+      "implemented": false,
+      "retired_at": null,
+      "status": "candidate",
+      "variant": "mrbeast_1230_rps_odds",
+      "version": 1
+    },
+    {
+      "added": "2026-12-28",
+      "cooldown_until": null,
+      "feature_id": "blind_rank",
+      "hook_note": "3-segment compilation + slot graphic needed",
+      "implemented": false,
+      "retired_at": null,
+      "status": "candidate",
+      "variant": "mrbeast_1231_blind_rank",
+      "version": 1
+    },
+    {
+      "added": "2026-12-28",
+      "cooldown_until": null,
+      "feature_id": "send_dilemma",
+      "hook_note": "ASS card only; true freeze-frame needs render_clip.py",
+      "implemented": true,
+      "retired_at": null,
+      "status": "candidate",
+      "variant": "mrbeast_0101_send_dilemma",
+      "version": 1
+    },
+    {
+      "added": "2026-12-28",
+      "cooldown_until": null,
+      "feature_id": "voiceover_verdict",
+      "hook_note": "AI-label risk: realistic AI audio unlabelled not recommended; needs TTS pipeline + explicit label decision + DAILY_TEST_VOICEOVER_ENABLED=1 and DAILY_TEST_AI_LABEL_ACK=1",
+      "implemented": false,
+      "retired_at": null,
+      "status": "flagged_off",
+      "variant": "mrbeast_0102_voiceover_verdict",
+      "version": 1
+    },
+    {
+      "added": "2026-12-28",
+      "cooldown_until": null,
+      "feature_id": "guess_amount",
+      "hook_note": "hook amount masked; no OCR blur of source graphics",
+      "implemented": true,
+      "retired_at": null,
+      "status": "candidate",
+      "variant": "mrbeast_0103_guess_amount",
+      "version": 1
+    },
+    {
+      "added": "2026-12-28",
+      "cooldown_until": null,
+      "feature_id": "beast_math_save",
+      "hook_note": "verified figures/FX + date-stamp needed; saves invisible until Insights linked",
+      "implemented": false,
+      "implemented_note": "hook only",
+      "retired_at": null,
+      "status": "candidate",
+      "variant": "mrbeast_0104_beast_math_save",
+      "version": 1
+    }
+  ]
+}

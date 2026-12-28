@@ -226,7 +226,8 @@ def is_arabic(text):
 
 
 def build_ass(words, style, animate, hook=None, hook_secs=1.6,
-              total=None, cta_secs=0.0, cta_text="", hook_font=None):
+              total=None, cta_secs=0.0, cta_text="", hook_font=None,
+              cards=None):
     primary = hex_to_ass(style["primary_color"])
     highlight = hex_to_ass(style["highlight_color"])
     outline = hex_to_ass(style["outline_color"])
@@ -264,6 +265,7 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Style: Caps,{font},{size},{primary},{highlight},{outline},&H64000000,{bold},0,0,0,100,100,0,0,1,{out_px},{shadow},2,80,80,{margin_v},1
 Style: Hook,{hook_font or font},{hook_size},{highlight},{highlight},{outline},&H64000000,{bold},0,0,0,100,100,0,0,1,{out_px + 2},{shadow},8,110,110,{hook_margin},1
 Style: CTA,{font},{min(80, int(size * 0.65))},{highlight},{highlight},{outline},&H64000000,{bold},0,0,0,100,100,0,0,1,{out_px},{shadow},2,60,60,150,1
+Style: Card,{font},60,{primary},{highlight},{outline},&H66000000,{bold},0,0,0,100,100,0,0,3,14,0,8,60,60,720,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -321,6 +323,31 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             events.append(
                 f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Caps,,0,0,0,,{' '.join(parts)}")
 
+    # Daily-test cards (2026-12-28 batch, tools/daily_tests.py): boxed
+    # graphic layer (bracket / A-B dilemma / guess options) in the
+    # 700-1150px band, clear of the persistent hook (~300), lower-third
+    # captions and the CTA. Layer 2 so cards draw over captions if a long
+    # caption screen reaches up. Invalid/empty cards are skipped, never
+    # fatal: a card bug must not lose an otherwise-rendered clip.
+    for card in cards or []:
+        try:
+            lines = [esc(str(line))[:48] for line in (card.get("lines") or [])
+                     if str(line).strip()][:6]
+            c_start = max(0.0, float(card.get("start", 0)))
+            c_end = float(card.get("end", 0))
+            if total:
+                c_end = min(c_end, float(total))
+            margin_v = int(card.get("margin_v", 720))
+            font_size = max(36, min(90, int(card.get("font_size", 60))))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if not lines or c_end <= c_start:
+            continue
+        events.append(
+            f"Dialogue: 2,{ass_time(c_start)},{ass_time(c_end)},Card,,0,0,"
+            f"{margin_v},,{{\\fad(120,120)\\fs{font_size}}}"
+            + "\\N".join(lines))
+
     # Follow CTA: a bold pop-in over the LAST cta_secs of the clip, sitting well below the
     # caption band (MarginV 150 vs captions' ~320-360) so the two never collide. Burned onto
     # already-playing footage -- no runtime added, no bolt-on end screen (matches the pattern
@@ -354,6 +381,10 @@ def main():
     parser.add_argument("--no-cta", dest="cta", action="store_false", help="Disable the follow CTA.")
     parser.add_argument("--cta-secs", type=float, default=2.2, help="CTA pop-in length in seconds.")
     parser.add_argument("--cta-text", default="FOLLOW FOR MORE", help="Follow CTA on-screen text.")
+    parser.add_argument("--card-json", default=None,
+                        help="JSON list of daily-test cards "
+                             "[{lines,start,end,margin_v,font_size}] "
+                             "(tools/daily_tests.py); clip-relative secs")
     parser.add_argument("--out", default=None)
     args = parser.parse_args()
 
@@ -382,18 +413,28 @@ def main():
              start=args.start, end=args.end)
         return
 
+    cards = []
+    if args.card_json:
+        try:
+            parsed = json.loads(args.card_json)
+            if isinstance(parsed, list):
+                cards = parsed
+        except json.JSONDecodeError:
+            cards = []  # card layer is best-effort; captions still ship
     style_name, style = load_style(args.style or default_style_name())
     animate = style.get("animation", "none") == "word-highlight"
     ass_text, line_count = build_ass(words, style, animate,
                                      hook=args.hook, hook_secs=args.hook_secs,
                                      total=total, cta_secs=args.cta_secs if args.cta else 0.0,
-                                     cta_text=args.cta_text, hook_font=args.hook_font)
+                                     cta_text=args.cta_text, hook_font=args.hook_font,
+                                     cards=cards)
 
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(ass_text)
 
     emit({"path": out_path, "style": style_name, "line_count": line_count,
-          "word_count": len(words), "hook": bool(args.hook), "cta": bool(args.cta)})
+          "word_count": len(words), "hook": bool(args.hook), "cta": bool(args.cta),
+          "cards": len(cards)})
 
 
 if __name__ == "__main__":

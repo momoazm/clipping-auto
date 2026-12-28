@@ -19,9 +19,10 @@ HISTORY = HERE / "state" / "clipped_history.json"
 DELIVERY_COOLDOWNS = HERE / "state" / "delivery_cooldowns.json"
 
 sys.path.insert(0, str(TOOLS))
-from _common import log_ig_post  # noqa: E402
+from _common import log_experiment_ledger, log_ig_post  # noqa: E402
 import build_captions  # noqa: E402  (default caption preset resolution)
 import clip_variants  # noqa: E402  (deterministic cohort/hook/caption logic)
+import daily_tests  # noqa: E402  (daily feature tests vs champion control)
 import select_clips  # noqa: E402  (title QA helpers, shared with the selector)
 # Crash-safe local ledger: written the instant a source is picked, BEFORE any heavy
 # download/transcribe/render/upload. Untracked + gitignored for local runs, while the
@@ -713,6 +714,12 @@ def attempt_instagram_upload(short_path, caption, clip_num, summary_dict, entry_
                 purge_files(reencoded)
         media_id = ig.get("post_id") or ig.get("media_id")
         entry_dict["instagram_media_id"] = media_id
+        # Split ids, never conflated (framework gap 0.3.2): whichever ids the
+        # Buffer result actually returns, the rest stay None.
+        entry_dict["buffer_post_id"] = ig.get("post_id")
+        entry_dict["ig_media_id"] = ig.get("media_id")
+        entry_dict["ig_shortcode"] = ig.get("shortcode") or ig.get("ig_shortcode")
+        entry_dict["ig_permalink"] = ig.get("permalink") or ig.get("ig_permalink")
         if ig.get("duplicate"):
             entry_dict["instagram_duplicate"] = True
         log(f"clip {clip_num}: Instagram -> {media_id}")
@@ -726,15 +733,96 @@ def attempt_instagram_upload(short_path, caption, clip_num, summary_dict, entry_
                 except Exception as e:
                     log("pick_weekly_style --consume failed:", e)
                     experiment = False
+            # Variant/layout/source tagging (daily-tests batch): the full
+            # treatment + co-treatments ride in the IG log context AND the
+            # append-only experiment ledger, so the weekly read can join
+            # variant -> post -> metrics without archaeology.
+            treatment = entry_dict.get("daily_test") or {}
+            context = {"clip": clip_num, "hook": caption.split("\n", 1)[0][:120],
+                       "hook_signal_score": entry_dict.get("hook_signal_score"),
+                       "duration_sec": entry_dict.get("duration_sec"),
+                       "focus_mode": entry_dict.get("focus_mode"),
+                       "hook_variant": entry_dict.get("hook_variant"),
+                       "overlay_lang": entry_dict.get("overlay_lang"),
+                       "cliffhanger_cut": entry_dict.get("cliffhanger_cut"),
+                       "audio": entry_dict.get("audio"),
+                       "variant": treatment.get("variant"),
+                       "feature_id": treatment.get("feature_id"),
+                       "feature_version": treatment.get("feature_version"),
+                       "arm": treatment.get("arm"),
+                       "champion_id": treatment.get("champion_id"),
+                       "experiment_id": treatment.get("experiment_id"),
+                       "experiment_date": treatment.get("experiment_date"),
+                       "week_id": treatment.get("week_id"),
+                       "weekday": treatment.get("weekday"),
+                       "slot_index": treatment.get("slot_index"),
+                       "assignment": treatment.get("assignment"),
+                       "bucket": treatment.get("bucket"),
+                       "kill_switch": treatment.get("kill_switch"),
+                       "control_missing": treatment.get("control_missing"),
+                       "daily_test_applied": entry_dict.get("daily_test_applied"),
+                       "daily_test_reason": entry_dict.get("daily_test_reason"),
+                       "daily_test_payload": entry_dict.get("daily_test_payload"),
+                       "layout": entry_dict.get("layout"),
+                       "layout_reason": entry_dict.get("layout_reason"),
+                       "caption_style": entry_dict.get("caption_style"),
+                       "source_id": entry_dict.get("source_id"),
+                       "source_title": entry_dict.get("source_title"),
+                       "source_start": entry_dict.get("source_start"),
+                       "source_end": entry_dict.get("source_end"),
+                       "render_end": entry_dict.get("render_end"),
+                       "source_segment_hash": entry_dict.get("source_segment_hash"),
+                       "caption_prompt": entry_dict.get("caption_prompt"),
+                       "caption_prompt_id": entry_dict.get("caption_prompt_id"),
+                       "hashtag_set": entry_dict.get("hashtag_set"),
+                       "stakes_hook_applied": entry_dict.get("stakes_hook_applied"),
+                       "cliffhanger_assigned": entry_dict.get("cliffhanger_assigned"),
+                       "cliffhanger_applied": entry_dict.get("cliffhanger_applied"),
+                       "cliffhanger_bucket": entry_dict.get("cliffhanger_bucket"),
+                       "arabic_bucket": entry_dict.get("arabic_bucket"),
+                       "buffer_post_id": entry_dict.get("buffer_post_id"),
+                       "ig_media_id": entry_dict.get("ig_media_id"),
+                       "ig_shortcode": entry_dict.get("ig_shortcode"),
+                       "ig_permalink": entry_dict.get("ig_permalink")}
             log_ig_post(media_id, style=style, experiment=experiment,
-                        context={"clip": clip_num, "hook": caption.split("\n", 1)[0][:120],
-                                 "hook_signal_score": entry_dict.get("hook_signal_score"),
-                                 "duration_sec": entry_dict.get("duration_sec"),
-                                 "focus_mode": entry_dict.get("focus_mode"),
-                                 "hook_variant": entry_dict.get("hook_variant"),
-                                 "overlay_lang": entry_dict.get("overlay_lang"),
-                                 "cliffhanger_cut": entry_dict.get("cliffhanger_cut"),
-                                 "audio": entry_dict.get("audio")})
+                        context=context)
+            try:
+                log_experiment_ledger({
+                    "buffer_post_id": entry_dict.get("buffer_post_id"),
+                    "ig_media_id": entry_dict.get("ig_media_id"),
+                    "ig_shortcode": entry_dict.get("ig_shortcode"),
+                    "ig_permalink": entry_dict.get("ig_permalink"),
+                    "delivery_status": "published",
+                    "platforms": ["instagram"],
+                    "source_id": entry_dict.get("source_id"),
+                    "source_title": entry_dict.get("source_title"),
+                    "clip_start_sec": entry_dict.get("source_start"),
+                    "clip_end_sec": entry_dict.get("source_end"),
+                    "render_end_sec": entry_dict.get("render_end"),
+                    "source_segment_hash": entry_dict.get("source_segment_hash"),
+                    "duration_sec": entry_dict.get("duration_sec"),
+                    "treatment": treatment,
+                    "daily_test_applied": entry_dict.get("daily_test_applied"),
+                    "daily_test_reason": entry_dict.get("daily_test_reason"),
+                    "daily_test_payload": entry_dict.get("daily_test_payload"),
+                    "layout": entry_dict.get("layout"),
+                    "layout_reason": entry_dict.get("layout_reason"),
+                    "hook_variant": entry_dict.get("hook_variant"),
+                    "overlay_lang": entry_dict.get("overlay_lang"),
+                    "cliffhanger_assigned": entry_dict.get("cliffhanger_assigned"),
+                    "cliffhanger_applied": entry_dict.get("cliffhanger_applied"),
+                    "caption_prompt": entry_dict.get("caption_prompt"),
+                    "caption_prompt_id": entry_dict.get("caption_prompt_id"),
+                    "hashtag_set": entry_dict.get("hashtag_set"),
+                    "caption_style": entry_dict.get("caption_style"),
+                    "stakes_hook_applied": entry_dict.get("stakes_hook_applied"),
+                    "banner_hook": caption.split("\n", 1)[0][:120],
+                    "hook_signal_score": entry_dict.get("hook_signal_score"),
+                })
+            except Exception as e:
+                # Tagging must never turn a confirmed publish into a failure;
+                # the IG log context above still carries the treatment.
+                log(f"clip {clip_num}: experiment ledger write failed: {e}")
         return bool(media_id)
     except Exception as e:
         log(f"clip {clip_num}: Instagram FAILED: {e}")
@@ -1217,6 +1305,7 @@ def main():
             f"continuing only because the minimum is {min_required}")
 
     uploaded_ids = []
+    daily_slot = 0  # daily-test slot = publish order among gate-passing clips
     for idx, clip in enumerate(clips, start=1):
         n = f"{idx:02d}"
         hook = clip.get("suggested_title") or clip.get("hook") or "Clip"
@@ -1247,12 +1336,12 @@ def main():
         # hook prefix. Same clip -> same cohort on every re-run; logged below.
         variant = clip_variants.clip_variant(src.get("video_id"), clip.get("start"))
         evidence = clip_transcript_snippet(clip, 1200)
-        hook = clip_variants.stakes_hook(hook, evidence, src_title)
-        if select_clips.title_quality_problem(hook):
-            hook = clip.get("suggested_title") or clip.get("hook") or hook
-        overlay_hook = hook
-        if variant["overlay_lang"] == "ar":
-            overlay_hook = clip_variants.arabic_hook(hook, evidence, src_title)
+        # Daily feature test (2026-12-28 batch, tools/daily_tests.py): one
+        # mechanic per Cairo day vs same-day champion control (T C T C T C).
+        # Dec-27 co-treatments below run identically on both arms.
+        treatment = daily_tests.resolve_assignment(
+            daily_slot, src.get("video_id"), clip.get("start"))
+        daily_slot += 1
         render_end = clip["end"]
         if variant["cliffhanger_cut"]:
             transcript = load_json(TMP / "transcript.json", {})
@@ -1263,8 +1352,33 @@ def main():
                 log(f"clip {n}: cliffhanger cohort -> end {clip['end']}s cut to {render_end}s "
                     "(payoff withheld)")
         variant["cliffhanger_applied"] = render_end != clip["end"]
+        plan = daily_tests.build_plan(
+            treatment, hook=hook, evidence=evidence, source_title=src_title,
+            duration=max(0.0, float(render_end) - float(clip["start"])))
+        stakes_hook_applied = False
+        if plan.get("mask_stakes") and plan.get("overlay_hook_override"):
+            # Guess-the-amount: masked hook, no stakes prefix (would spoil).
+            hook = plan["overlay_hook_override"]
+        else:
+            staked = clip_variants.stakes_hook(hook, evidence, src_title)
+            if select_clips.title_quality_problem(staked):
+                staked = clip.get("suggested_title") or clip.get("hook") or staked
+            stakes_hook_applied = staked != hook
+            hook = staked
+        overlay_hook = hook
+        if variant["overlay_lang"] == "ar" and not plan.get("mask_stakes"):
+            # Arabic banner carries the stakes number, so it is suppressed
+            # only for guess_amount (spoil guard); tagged via overlay_lang.
+            overlay_hook = clip_variants.arabic_hook(hook, evidence, src_title)
         log(f"clip {n}: variant overlay={variant['overlay_lang']} "
             f"cliffhanger={variant['cliffhanger_applied']} hook={hook!r}")
+        log(f"clip {n}: daily_test {treatment.get('variant')} "
+            f"arm={treatment.get('arm')} slot={treatment.get('slot_index')} "
+            f"applied={plan.get('applied')} reason={plan.get('reason')} "
+            f"kill={treatment.get('kill_switch')}")
+        summary.setdefault("daily_tests", []).append(
+            {**treatment, "clip": n, "applied": plan.get("applied"),
+             "reason": plan.get("reason")})
         short = str(TMP / f"short_{n}.mp4")
 
         # Weekly style experiment (2026-07-12): the FIRST clip of whichever daily run
@@ -1275,7 +1389,11 @@ def main():
         # 2026-10-21 is the competitor format (config/caption_styles.json default_style,
         # overridable with CLIP_CAPTION_STYLE). See tools/pick_weekly_style.py.
         clip_style, is_experiment = build_captions.default_style_name(), False
-        if idx == 1 and not args.dry_run:
+        # Daily tests own the experiment slot on calendar days: the legacy
+        # 1-post/week style experiment would collide/confound the read.
+        daily_test_day = bool(treatment.get("feature_id")
+                              and not treatment.get("kill_switch"))
+        if idx == 1 and not args.dry_run and not daily_test_day:
             try:
                 weekly = run_tool("pick_weekly_style.py")  # peek only, don't claim yet
                 if weekly.get("style") and not weekly.get("used"):
@@ -1298,12 +1416,14 @@ def main():
             cues = str(TMP/f"cues_{n}.json")
             caps = str(TMP/f"caps_{n}.ass")
 
+            layout, layout_reason = "crop", "tracked_crop"
             reframe_args = ["reframe_crop.py", "--in", src_path, "--start", clip["start"],
                             "--end", render_end, "--out", reframed]
             # Transcript-backed physical events (leaving, elimination, grabbing, alarms,
             # rescues, etc.) need the action in frame. The default active-speaker tracker can
             # otherwise follow a nearby reaction face at the exact moment of the payoff.
             if clip.get("focus_mode") == "action":
+                layout, layout_reason = "crop", "action_mode"
                 reframe_args += ["--mode", "action"]
                 if clip.get("action_anchor") is not None:
                     reframe_args += ["--action-anchor", clip["action_anchor"]]
@@ -1315,6 +1435,7 @@ def main():
                 # Tracked crop stays default for every non-wide clip.
                 reframe_args += ["--mode", "bands"]
                 clip_style = "bands"
+                layout, layout_reason = "bands", "wide_flag"
                 if summary.get("caption_styles"):
                     summary["caption_styles"][-1]["style"] = "bands"
                     summary["caption_styles"][-1]["layout"] = "bands"
@@ -1323,16 +1444,19 @@ def main():
                 # renders in bands layout so it can be judged vs tracked crop.
                 if "--mode" not in reframe_args:
                     reframe_args += ["--mode", "bands"]
+                    layout, layout_reason = "bands", "weekly_style"
                 else:  # action clip: bands captions would misplace on tracked crop
                     clip_style = build_captions.default_style_name()
             run_tool(*reframe_args)
             run_tool("plan_effects.py", "--start", clip["start"], "--end", render_end, "--emphasis", ",".join(clip.get("emphasis_words", [])), "--out", cues)
             caption_args = ["build_captions.py", "--start", clip["start"], "--end", render_end,
                             "--style", clip_style, "--hook", overlay_hook, "--out", caps]
-            if variant["overlay_lang"] == "ar":
+            if variant["overlay_lang"] == "ar" and not plan.get("mask_stakes"):
                 # Anton has no Arabic glyphs; libass needs a real Arabic face.
                 caption_args += ["--hook-font",
                                  os.environ.get("CLIP_ARABIC_FONT", "Noto Sans Arabic")]
+            if plan.get("applied") and plan.get("cards"):
+                caption_args += ["--card-json", json.dumps(plan["cards"])]
             run_tool(*caption_args)
             render_meta = run_tool(
                 "render_clip.py", "--in", reframed, "--captions", caps, "--cues", cues,
@@ -1371,7 +1495,23 @@ def main():
         # Variant read-back: which cohort this post belongs to (A/B metric join).
         entry["overlay_lang"] = variant["overlay_lang"]
         entry["cliffhanger_cut"] = variant["cliffhanger_applied"]
+        entry["cliffhanger_assigned"] = variant.get("cliffhanger_assigned")
+        entry["cliffhanger_applied"] = variant["cliffhanger_applied"]
+        entry["cliffhanger_bucket"] = variant.get("cliffhanger_bucket")
+        entry["arabic_bucket"] = variant.get("arabic_bucket")
         entry["render_end"] = render_end
+        entry["layout"] = layout
+        entry["layout_reason"] = layout_reason
+        entry["caption_style"] = clip_style
+        entry["source_id"] = src.get("video_id")
+        entry["source_title"] = src_title
+        entry["source_segment_hash"] = daily_tests.source_segment_hash(
+            src.get("video_id"), clip["start"], clip["end"])
+        entry["stakes_hook_applied"] = stakes_hook_applied
+        entry["daily_test"] = treatment
+        entry["daily_test_applied"] = bool(plan.get("applied"))
+        entry["daily_test_reason"] = plan.get("reason")
+        entry["daily_test_payload"] = plan.get("payload") or {}
         entry["audio"] = {
             key: render_meta.get(key)
             for key in ("music", "music_mode", "source_mean_volume_db", "music_volume", "effects")
@@ -1398,9 +1538,23 @@ def main():
         # 2. Instagram FIRST: direct Buffer file upload needs no public hosting,
         # so a hung/failing YouTube host leg can never delay or block IG delivery
         # (run #366 hung 1h53m in host_public.py before IG was even attempted).
+        if not clip_variants.caption_v2_enabled():
+            entry["caption_prompt"] = None
+            entry["caption_prompt_id"] = "caption_v2_killed"
+        elif plan.get("applied") and plan.get("caption_prompt"):
+            entry["caption_prompt"] = plan["caption_prompt"]
+            entry["caption_prompt_id"] = plan.get("caption_prompt_id")
+        else:
+            entry["caption_prompt"] = clip_variants.question_prompt(
+                src.get("video_id"), clip.get("start"),
+                variant["overlay_lang"], hook, snippet)
+            entry["caption_prompt_id"] = "question_prompt"
+        entry["hashtag_set"] = niche
         caption = clip_variants.build_caption(
             hook, tag_list, src.get("video_id"), clip.get("start"),
-            overlay_lang=variant["overlay_lang"], evidence=snippet)
+            overlay_lang=variant["overlay_lang"], evidence=snippet,
+            prompt_override=plan.get("caption_prompt")
+            if plan.get("applied") else None)
         ig_ok = False
         if args.dry_run:
             pass  # preview only; recorded below after the YouTube preview leg
