@@ -29,16 +29,12 @@ class CohortTest(unittest.TestCase):
                    for i in range(300))
         self.assertTrue(70 <= hits <= 130, hits)  # ~33%, hash-spread
 
-    def test_arabic_cohort_small_and_kill_switch(self):
-        hits = sum(cv.clip_variant("vid", float(i * 37))["overlay_lang"] == "ar"
-                   for i in range(300))
-        self.assertTrue(30 <= hits <= 120, hits)  # ~25% default
-        off = {"CLIP_ARABIC_OVERLAY_PCT": "0"}
-        self.assertTrue(all(cv.clip_variant("vid", float(i), env=off)["overlay_lang"] == "en"
-                            for i in range(50)))
-        full = {"CLIP_ARABIC_OVERLAY_PCT": "100"}
-        self.assertEqual(cv.clip_variant("vid", 1.0, env=full)["overlay_lang"], "ar")
-        self.assertEqual(cv.arabic_overlay_pct({"CLIP_ARABIC_OVERLAY_PCT": "junk"}), 25)
+    def test_arabic_hard_disabled_english_only(self):
+        # Owner rule 2026-12-28: no Arabic captions at all, env cannot re-enable.
+        for env in (None, {"CLIP_ARABIC_OVERLAY_PCT": "100"}, {"CLIP_ARABIC_OVERLAY_PCT": "junk"}):
+            self.assertEqual(cv.arabic_overlay_pct(env), 0)
+            self.assertTrue(all(cv.clip_variant("vid", float(i * 37), env=env)["overlay_lang"] == "en"
+                                for i in range(100)))
 
 
 class StakesHookTest(unittest.TestCase):

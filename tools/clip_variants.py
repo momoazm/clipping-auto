@@ -8,10 +8,9 @@ the A/B read honest.
 Variants:
   * cliffhanger cut: 1-in-3 clips end abruptly BEFORE the payoff (word-boundary
     cut ~2.5-6s early, never on a sentence end) to drive comments/loops.
-  * Arabic hook overlay: a small deterministic cohort (env
-    CLIP_ARABIC_OVERLAY_PCT, default 25; 0 disables) gets an Arabic hook
-    banner + Arabic caption prompt for the Egypt audience. Spoken captions
-    stay English (they are transcript-derived); only the hook banner swaps.
+  * English only (2026-12-28, owner rule): Arabic hook overlay / Arabic
+    captions are hard-disabled on all accounts. CLIP_ARABIC_OVERLAY_PCT is
+    ignored; overlay_lang is always "en".
   * stakes hook: if the hook carries no number but the clip/source names a
     money stake, prefix it ("$5M AT STAKE: ...") -- specific numbers are the
     proven winner pattern on this account.
@@ -53,16 +52,12 @@ def _bucket(salt, source_id, start):
 
 
 def arabic_overlay_pct(env=None):
-    """Cohort size (%) for the Arabic-overlay A/B. Default small (25).
+    """Always 0: English-only captions/overlays (owner rule 2026-12-28).
 
-    CLIP_ARABIC_OVERLAY_PCT=0 is the kill switch if the manual round shows
-    tofu boxes / broken RTL on the runner's fonts.
+    CLIP_ARABIC_OVERLAY_PCT is intentionally ignored so no repo Variable
+    or workflow env can re-enable Arabic captions.
     """
-    raw = (env if env is not None else os.environ).get("CLIP_ARABIC_OVERLAY_PCT", "25")
-    try:
-        return max(0, min(100, int(raw)))
-    except (TypeError, ValueError):
-        return 25
+    return 0
 
 
 def cliffhanger_enabled(env=None):
