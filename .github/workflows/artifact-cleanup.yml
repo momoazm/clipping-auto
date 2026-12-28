@@ -1,0 +1,52 @@
+name: Artifact cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep_days:
+        description: "Delete non-expired artifacts older than this many days"
+        type: string
+        default: "1"
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Delete stale artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP_DAYS: ${{ inputs.keep_days }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          from datetime import datetime, timedelta, timezone
+          repo = os.environ["GITHUB_REPOSITORY"]
+          keep = float(os.environ.get("KEEP_DAYS") or 1)
+          cutoff = datetime.now(timezone.utc) - timedelta(days=keep)
+          def req(method, path):
+              r = urllib.request.Request("https://api.github.com" + path, method=method, headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Accept": "application/vnd.github+json"})
+              with urllib.request.urlopen(r) as resp:
+                  body = resp.read()
+                  return json.loads(body) if body else {}
+          arts, page = [], 1
+          while True:
+              data = req("GET", f"/repos/{repo}/actions/artifacts?per_page=100&page={page}")
+              batch = data.get("artifacts", [])
+              arts += batch
+              if len(batch) < 100:
+                  break
+              page += 1
+          stale = [a for a in arts if not a.get("expired") and datetime.fromisoformat(a["created_at"].replace("Z", "+00:00")) < cutoff]
+          print(f"repo={repo} keep_days={keep} cutoff={cutoff.isoformat()}")
+          print(f"artifacts_total={len(arts)} non_expired={sum(1 for a in arts if not a.get('expired'))} stale={len(stale)} stale_bytes={sum(a.get('size_in_bytes',0) for a in stale)}")
+          for a in stale:
+              print("deleting", a["id"], a["name"], a["created_at"], a.get("size_in_bytes", 0))
+              req("DELETE", f"/repos/{repo}/actions/artifacts/{a['id']}")
+          print(f"deleted={len(stale)} freed_bytes={sum(a.get('size_in_bytes',0) for a in stale)}")
+          PY
