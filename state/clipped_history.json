@@ -2707,38 +2707,42 @@
       "instagram_post_ids": [
         "6b31750dbecfa982019e7722",
         "6b317745ff2c8162da8a4b91",
-        "6b31793bcd21efd262bb588e"
+        "6b31793bcd21efd262bb588e",
+        "6b32fdba6e77178542ff2c74"
       ],
       "tiktok_post_ids": [],
       "platform_post_ids": [
         "6b31750dbecfa982019e7722",
         "6b317745ff2c8162da8a4b91",
-        "6b31793bcd21efd262bb588e"
+        "6b31793bcd21efd262bb588e",
+        "6b32fdba6e77178542ff2c74"
       ],
       "clip_windows": [
         {
           "start": 869.34,
-          "end": 905.22,
-          "video_id": null
+          "end": 905.22
         },
         {
           "start": 789.56,
-          "end": 824.94,
-          "video_id": null
+          "end": 824.94
         },
         {
           "start": 172.34,
-          "end": 208.16,
+          "end": 208.16
+        },
+        {
+          "start": 277.047,
+          "end": 320.147,
           "video_id": null
         }
       ],
       "source_title": "Last To Leave Toilet Wins $1,000,000 (Part 3)",
       "channel": "MrBeast",
-      "date": "2026-12-27",
-      "published_at": "2026-12-27T20:47:52.941220+00:00",
+      "date": "2026-12-29",
+      "published_at": "2026-12-29T00:29:00.496513+00:00",
       "source_duration": 946,
       "target_clip_count": 4,
-      "remaining_clips": 1
+      "remaining_clips": 0
     }
   ],
   "attempted": [

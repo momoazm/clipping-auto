@@ -3493,6 +3493,72 @@
           "effects": "full"
         }
       }
+    },
+    {
+      "post_id": "6b32fdba6e77178542ff2c74",
+      "posted_at": "2026-12-29T00:27:30.401391+00:00",
+      "style": "competitor",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "clip": "01",
+        "hook": "Ordering Fast Food During 33-Hour Toilet Challenge!",
+        "hook_signal_score": 66,
+        "duration_sec": 43.1,
+        "focus_mode": "action",
+        "hook_variant": "action_payoff",
+        "overlay_lang": "en",
+        "cliffhanger_cut": false,
+        "audio": {
+          "music": null,
+          "music_mode": "source_audio_only",
+          "source_mean_volume_db": -17.6,
+          "music_volume": 0.0,
+          "effects": "full"
+        },
+        "variant": "mrbeast_1229_country_bracket",
+        "feature_id": "country_bracket",
+        "feature_version": 1,
+        "arm": "test",
+        "champion_id": "champion-2026-12-27",
+        "experiment_id": "2026-12-29-mrbeast-country_bracket",
+        "experiment_date": "2026-12-29",
+        "week_id": "2026-W53",
+        "weekday": "tue",
+        "slot_index": 0,
+        "assignment": "slot-pattern",
+        "bucket": 37,
+        "kill_switch": null,
+        "control_missing": false,
+        "daily_test_applied": false,
+        "daily_test_reason": "ineligible_source_not_beast_games",
+        "daily_test_payload": {},
+        "layout": "crop",
+        "layout_reason": "action_mode",
+        "caption_style": "competitor",
+        "source_id": "NbaWrbJDr48",
+        "source_title": "Last To Leave Toilet Wins $1,000,000 (Part 3)",
+        "source_start": 277.047,
+        "source_end": 320.147,
+        "render_end": 320.147,
+        "source_segment_hash": "4e4f26bff9247340",
+        "caption_prompt": "Would you take the money or keep going? 👇",
+        "caption_prompt_id": "question_prompt",
+        "hashtag_set": [
+          "toiletchallenge",
+          "milliondollarprize",
+          "33hourchallenge"
+        ],
+        "stakes_hook_applied": false,
+        "cliffhanger_assigned": false,
+        "cliffhanger_applied": false,
+        "cliffhanger_bucket": 46,
+        "arabic_bucket": 91,
+        "buffer_post_id": "6b32fdba6e77178542ff2c74",
+        "ig_media_id": "6b32fdba6e77178542ff2c74",
+        "ig_shortcode": null,
+        "ig_permalink": "https://www.instagram.com/reel/DhgyMF7BQK6/"
+      }
     }
   ]
 }
