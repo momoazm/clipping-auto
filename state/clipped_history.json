@@ -2756,32 +2756,37 @@
       "youtube_post_ids": [],
       "instagram_post_ids": [
         "6b342e8a2a68e87cc68bfe96",
-        "6b34321d83506ddaddf4fb08"
+        "6b34321d83506ddaddf4fb08",
+        "6b355614897ea29066aa3ff8"
       ],
       "tiktok_post_ids": [],
       "platform_post_ids": [
         "6b342e8a2a68e87cc68bfe96",
-        "6b34321d83506ddaddf4fb08"
+        "6b34321d83506ddaddf4fb08",
+        "6b355614897ea29066aa3ff8"
       ],
       "clip_windows": [
         {
           "start": 583.579,
-          "end": 622.379,
-          "video_id": null
+          "end": 622.379
         },
         {
           "start": 0.0,
-          "end": 38.06,
+          "end": 38.06
+        },
+        {
+          "start": 746.399,
+          "end": 767.459,
           "video_id": null
         }
       ],
       "source_title": "I Ordered Pizza And Tipped The House",
       "channel": "MrBeast",
-      "date": "2026-12-29",
-      "published_at": "2026-12-29T22:21:25.499405+00:00",
+      "date": "2026-12-30",
+      "published_at": "2026-12-30T19:12:32.726123+00:00",
       "source_duration": 770,
       "target_clip_count": 3,
-      "remaining_clips": 1
+      "remaining_clips": 0
     }
   ],
   "attempted": [
