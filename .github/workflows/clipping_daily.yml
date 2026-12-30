@@ -316,6 +316,8 @@ jobs:
           DAILY_TEST_BRACKET_LINES: ${{ vars.DAILY_TEST_BRACKET_LINES || '' }}
           DAILY_TEST_VOICEOVER_ENABLED: ${{ vars.DAILY_TEST_VOICEOVER_ENABLED || '0' }}
           DAILY_TEST_AI_LABEL_ACK: ${{ vars.DAILY_TEST_AI_LABEL_ACK || '0' }}
+          CONTENT_TYPES_ENABLED: ${{ vars.CONTENT_TYPES_ENABLED || '1' }}
+          PRICE_LADDER_ENABLED: ${{ vars.PRICE_LADDER_ENABLED || '1' }}
           CLIP_ARABIC_OVERLAY_PCT: ${{ vars.CLIP_ARABIC_OVERLAY_PCT || '25' }}
           CLIP_CLIFFHANGER_ENABLED: ${{ vars.CLIP_CLIFFHANGER_ENABLED || '1' }}
           CLIP_CAPTION_V2_ENABLED: ${{ vars.CLIP_CAPTION_V2_ENABLED || '1' }}
@@ -390,6 +392,7 @@ jobs:
             state/ig_post_log.json
             state/best_videos.json
             state/style_experiment.json
+            state/content_claims.jsonl
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 3
@@ -424,6 +427,9 @@ jobs:
           fi
           if [ -f state/experiment_ledger.jsonl ]; then
             git add state/experiment_ledger.jsonl
+          fi
+          if [ -f state/content_claims.jsonl ]; then
+            git add state/content_claims.jsonl
           fi
           if [ -f state/style_experiment.json ]; then
             git add state/style_experiment.json
