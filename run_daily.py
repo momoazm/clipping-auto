@@ -23,12 +23,18 @@ from _common import log_experiment_ledger, log_ig_post  # noqa: E402
 import build_captions  # noqa: E402  (default caption preset resolution)
 import clip_variants  # noqa: E402  (deterministic cohort/hook/caption logic)
 import daily_tests  # noqa: E402  (daily feature tests vs champion control)
+import content_types  # noqa: E402  (BEAST_MOMENT tagging + PRICE_LADDER feature)
 import select_clips  # noqa: E402  (title QA helpers, shared with the selector)
 # Crash-safe local ledger: written the instant a source is picked, BEFORE any heavy
 # download/transcribe/render/upload. Untracked + gitignored for local runs, while the
 # GitHub workflow makes a tracked reservation commit before processing starts. Both ledgers
 # are permanent: once a source is selected, the same long-form video is never re-clipped.
 LEDGER = HERE / "state" / "attempted_local.json"
+# Per-segment anti-duplicate claims (2026-12-30): one JSONL row per claimed
+# (source_id, start, end), written BEFORE the clip is rendered/created.
+# Layer under the source-level reservation above.
+CONTENT_CLAIMS = HERE / "state" / "content_claims.jsonl"
+_CLAIMED_THIS_RUN = set()
 
 try:
     from dotenv import load_dotenv
@@ -514,6 +520,47 @@ def record_attempts(attempted_ids, dry_run):
         log(f"recorded {len(attempted_ids)} attempted source(s) to no-repeat memory")
 
 
+def load_content_claim_keys():
+    """Claim keys persisted by prior runs (state/content_claims.jsonl)."""
+    keys = set()
+    try:
+        with open(CONTENT_CLAIMS, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    key = json.loads(line).get("claim_key")
+                except (ValueError, AttributeError):
+                    continue
+                if key:
+                    keys.add(key)
+    except OSError:
+        pass
+    return keys
+
+
+def claim_content_segment(key, metadata, persist=True):
+    """Claim one source segment BEFORE creating/rendering it.
+
+    Returns False if already claimed (prior run or earlier this run) --
+    caller must skip the clip, never re-create it. Claimed stays claimed
+    even if render/upload later fails, matching record_attempts()
+    permanence. Dry runs check + remember in-memory, never persist.
+    """
+    if key in _CLAIMED_THIS_RUN or key in load_content_claim_keys():
+        return False
+    _CLAIMED_THIS_RUN.add(key)
+    if persist:
+        CONTENT_CLAIMS.parent.mkdir(parents=True, exist_ok=True)
+        row = {"claim_key": key,
+               "claimed_at": datetime.datetime.now(
+                   datetime.timezone.utc).isoformat(),
+               **(metadata or {})}
+        with open(CONTENT_CLAIMS, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+    return True
+
+
 # C6: persistent no-source streak. The workflow's commit steps only `git add` an explicit
 # whitelist of state files, so state/no_source_streak.json is listed there too -- without
 # it this counter would be reset on every checkout and a multi-day drought could never
@@ -747,6 +794,24 @@ def attempt_instagram_upload(short_path, caption, clip_num, summary_dict, entry_
                        "cliffhanger_cut": entry_dict.get("cliffhanger_cut"),
                        "audio": entry_dict.get("audio"),
                        "variant": treatment.get("variant"),
+                       "content_type": entry_dict.get("content_type"),
+                       "intended_content_type":
+                           entry_dict.get("intended_content_type"),
+                       "content_type_reason":
+                           entry_dict.get("content_type_reason"),
+                       "content_type_version":
+                           entry_dict.get("content_type_version"),
+                       "feature": entry_dict.get("feature"),
+                       "feature_reason": entry_dict.get("feature_reason"),
+                       "combined_variant": entry_dict.get("variant"),
+                       "price_ladder_applied":
+                           entry_dict.get("price_ladder_applied"),
+                       "price_ladder_payload":
+                           entry_dict.get("price_ladder_payload"),
+                       "daily_test_suppressed_by":
+                           entry_dict.get("daily_test_suppressed_by"),
+                       "content_claim_key":
+                           entry_dict.get("content_claim_key"),
                        "feature_id": treatment.get("feature_id"),
                        "feature_version": treatment.get("feature_version"),
                        "arm": treatment.get("arm"),
@@ -802,6 +867,24 @@ def attempt_instagram_upload(short_path, caption, clip_num, summary_dict, entry_
                     "source_segment_hash": entry_dict.get("source_segment_hash"),
                     "duration_sec": entry_dict.get("duration_sec"),
                     "treatment": treatment,
+                    "content_type": entry_dict.get("content_type"),
+                    "intended_content_type":
+                        entry_dict.get("intended_content_type"),
+                    "content_type_reason":
+                        entry_dict.get("content_type_reason"),
+                    "content_type_version":
+                        entry_dict.get("content_type_version"),
+                    "feature": entry_dict.get("feature"),
+                    "feature_reason": entry_dict.get("feature_reason"),
+                    "variant": entry_dict.get("variant"),
+                    "price_ladder_applied":
+                        entry_dict.get("price_ladder_applied"),
+                    "price_ladder_payload":
+                        entry_dict.get("price_ladder_payload"),
+                    "daily_test_suppressed_by":
+                        entry_dict.get("daily_test_suppressed_by"),
+                    "content_claim_key":
+                        entry_dict.get("content_claim_key"),
                     "daily_test_applied": entry_dict.get("daily_test_applied"),
                     "daily_test_reason": entry_dict.get("daily_test_reason"),
                     "daily_test_payload": entry_dict.get("daily_test_payload"),
@@ -1341,6 +1424,32 @@ def main():
         # Dec-27 co-treatments below run identically on both arms.
         treatment = daily_tests.resolve_assignment(
             daily_slot, src.get("video_id"), clip.get("start"))
+        # Genre stays BEAST_MOMENT as-is (owner rule 2026-12-30: only new
+        # features daily, no genre rotation). PRICE_LADDER is an additive
+        # feature on eligible Beast clips (real price evidence only).
+        resolved_type = content_types.resolve_content_type(
+            daily_slot, hook=hook, evidence=evidence, source_title=src_title)
+        seg_claim_key = content_types.claim_key(
+            src.get("video_id"), clip.get("start"), clip.get("end"),
+            resolved_type["content_type"])
+        # Anti-duplicate claim BEFORE creating anything for this clip
+        # (source already reserved before download by --reserve-source).
+        # Duplicate -> skip, slot NOT burned.
+        if not claim_content_segment(seg_claim_key, {
+                "source_id": src.get("video_id"),
+                "source_start": clip.get("start"),
+                "source_end": clip.get("end"),
+                "content_type": resolved_type["content_type"],
+                "feature": resolved_type.get("feature"),
+                "slot_index": daily_slot},
+                persist=not args.dry_run):
+            log(f"clip {n} SKIPPED: segment already claimed "
+                f"(key {seg_claim_key})")
+            summary["warnings"].append(
+                {"clip": n, "stage": "content_claim",
+                 "error": "duplicate_segment_claim",
+                 "claim_key": seg_claim_key})
+            continue
         daily_slot += 1
         render_end = clip["end"]
         if variant["cliffhanger_cut"]:
@@ -1355,10 +1464,23 @@ def main():
         plan = daily_tests.build_plan(
             treatment, hook=hook, evidence=evidence, source_title=src_title,
             duration=max(0.0, float(render_end) - float(clip["start"])))
+        # PRICE_LADDER feature cards take precedence over a daily-test card
+        # (same ASS band; stacking would collide). Daily-test arm/variant
+        # still tagged, daily_test_suppressed_by="price_ladder" when this
+        # fires, so the daily-test read can exclude suppressed posts.
+        price_plan = content_types.build_price_ladder_plan(
+            resolved_type, hook=hook, evidence=evidence,
+            source_title=src_title,
+            duration=max(0.0, float(render_end) - float(clip["start"])))
+        effective_plan = price_plan if price_plan.get("applied") else plan
+        daily_test_suppressed_by = (
+            "price_ladder" if price_plan.get("applied")
+            and plan.get("applied") else None)
         stakes_hook_applied = False
-        if plan.get("mask_stakes") and plan.get("overlay_hook_override"):
-            # Guess-the-amount: masked hook, no stakes prefix (would spoil).
-            hook = plan["overlay_hook_override"]
+        if effective_plan.get("mask_stakes") and effective_plan.get(
+                "overlay_hook_override"):
+            # Guess mechanic: masked hook, no stakes prefix (would spoil).
+            hook = effective_plan["overlay_hook_override"]
         else:
             staked = clip_variants.stakes_hook(hook, evidence, src_title)
             if select_clips.title_quality_problem(staked):
@@ -1366,7 +1488,7 @@ def main():
             stakes_hook_applied = staked != hook
             hook = staked
         overlay_hook = hook
-        if variant["overlay_lang"] == "ar" and not plan.get("mask_stakes"):
+        if variant["overlay_lang"] == "ar" and not effective_plan.get("mask_stakes"):
             # Arabic banner carries the stakes number, so it is suppressed
             # only for guess_amount (spoil guard); tagged via overlay_lang.
             overlay_hook = clip_variants.arabic_hook(hook, evidence, src_title)
@@ -1379,6 +1501,18 @@ def main():
         summary.setdefault("daily_tests", []).append(
             {**treatment, "clip": n, "applied": plan.get("applied"),
              "reason": plan.get("reason")})
+        log(f"clip {n}: content_type {resolved_type['content_type']} "
+            f"feature={resolved_type.get('feature')} "
+            f"reason={resolved_type.get('feature_reason')} "
+            f"price_ladder_applied={price_plan.get('applied')}")
+        summary.setdefault("content_types", []).append(
+            {**resolved_type, "clip": n,
+             "variant": content_types.variant_tag(
+                 resolved_type["content_type"],
+                 treatment.get("feature_id"),
+                 price_ladder_applied=bool(price_plan.get("applied"))),
+             "price_ladder_applied": bool(price_plan.get("applied")),
+             "claim_key": seg_claim_key})
         short = str(TMP / f"short_{n}.mp4")
 
         # Weekly style experiment (2026-07-12): the FIRST clip of whichever daily run
@@ -1451,12 +1585,13 @@ def main():
             run_tool("plan_effects.py", "--start", clip["start"], "--end", render_end, "--emphasis", ",".join(clip.get("emphasis_words", [])), "--out", cues)
             caption_args = ["build_captions.py", "--start", clip["start"], "--end", render_end,
                             "--style", clip_style, "--hook", overlay_hook, "--out", caps]
-            if variant["overlay_lang"] == "ar" and not plan.get("mask_stakes"):
+            if variant["overlay_lang"] == "ar" and not effective_plan.get("mask_stakes"):
                 # Anton has no Arabic glyphs; libass needs a real Arabic face.
                 caption_args += ["--hook-font",
                                  os.environ.get("CLIP_ARABIC_FONT", "Noto Sans Arabic")]
-            if plan.get("applied") and plan.get("cards"):
-                caption_args += ["--card-json", json.dumps(plan["cards"])]
+            if effective_plan.get("applied") and effective_plan.get("cards"):
+                caption_args += ["--card-json",
+                                 json.dumps(effective_plan["cards"])]
             run_tool(*caption_args)
             render_meta = run_tool(
                 "render_clip.py", "--in", reframed, "--captions", caps, "--cues", cues,
@@ -1509,9 +1644,28 @@ def main():
             src.get("video_id"), clip["start"], clip["end"])
         entry["stakes_hook_applied"] = stakes_hook_applied
         entry["daily_test"] = treatment
-        entry["daily_test_applied"] = bool(plan.get("applied"))
+        entry["daily_test_applied"] = bool(
+            plan.get("applied") and not daily_test_suppressed_by)
         entry["daily_test_reason"] = plan.get("reason")
         entry["daily_test_payload"] = plan.get("payload") or {}
+        entry["daily_test_suppressed_by"] = daily_test_suppressed_by
+        # Content tagging joined to the post by media_id in
+        # attempt_instagram_upload. layout/layout_reason set above;
+        # variant = content_type x applied feature.
+        entry["content_type"] = resolved_type["content_type"]
+        entry["intended_content_type"] = \
+            resolved_type["intended_content_type"]
+        entry["content_type_reason"] = resolved_type["content_type_reason"]
+        entry["content_type_version"] = \
+            resolved_type["content_type_version"]
+        entry["feature"] = resolved_type.get("feature")
+        entry["feature_reason"] = resolved_type.get("feature_reason")
+        entry["variant"] = content_types.variant_tag(
+            resolved_type["content_type"], treatment.get("feature_id"),
+            price_ladder_applied=bool(price_plan.get("applied")))
+        entry["price_ladder_applied"] = bool(price_plan.get("applied"))
+        entry["price_ladder_payload"] = price_plan.get("payload") or {}
+        entry["content_claim_key"] = seg_claim_key
         entry["audio"] = {
             key: render_meta.get(key)
             for key in ("music", "music_mode", "source_mean_volume_db", "music_volume", "effects")
@@ -1541,9 +1695,11 @@ def main():
         if not clip_variants.caption_v2_enabled():
             entry["caption_prompt"] = None
             entry["caption_prompt_id"] = "caption_v2_killed"
-        elif plan.get("applied") and plan.get("caption_prompt"):
-            entry["caption_prompt"] = plan["caption_prompt"]
-            entry["caption_prompt_id"] = plan.get("caption_prompt_id")
+        elif effective_plan.get("applied") and effective_plan.get(
+                "caption_prompt"):
+            entry["caption_prompt"] = effective_plan["caption_prompt"]
+            entry["caption_prompt_id"] = effective_plan.get(
+                "caption_prompt_id")
         else:
             entry["caption_prompt"] = clip_variants.question_prompt(
                 src.get("video_id"), clip.get("start"),
@@ -1553,8 +1709,8 @@ def main():
         caption = clip_variants.build_caption(
             hook, tag_list, src.get("video_id"), clip.get("start"),
             overlay_lang=variant["overlay_lang"], evidence=snippet,
-            prompt_override=plan.get("caption_prompt")
-            if plan.get("applied") else None)
+            prompt_override=effective_plan.get("caption_prompt")
+            if effective_plan.get("applied") else None)
         ig_ok = False
         if args.dry_run:
             pass  # preview only; recorded below after the YouTube preview leg

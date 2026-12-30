@@ -1,5 +1,5 @@
 {
-  "_note": "Daily-test registry for @mrbeasteg (clipping-auto), batch 2026-12-29..2027-01-04. Source of truth for assignment is tools/daily_tests.py (CALENDAR/FEATURES); this file is the human/weekly-job registry mirror. Keep the two in sync when promoting/retiring. Kill switches are env/repo Variables, not this file.",
+  "_note": "Daily-test + feature registry for @mrbeasteg (clipping-auto). Genre stays BEAST_MOMENT as-is (owner rule 2026-12-30: only new features daily, no genre rotation). Source of truth: tools/daily_tests.py and tools/content_types.py; this file is the registry mirror. Kill switches are env/repo Variables, not this file.",
   "baseline": {
     "comments_per_30_reels": 0,
     "engagement_rate": 0.0058,
@@ -21,7 +21,7 @@
     "cold-open",
     "stakes-number-hook",
     "cliffhanger-cut-1in3",
-    "arabic-overlay-25pct",
+    "english-only-overlay",
     "question-caption-3-tags",
     "source-freshness",
     "hybrid-bands-tracked-crop"
@@ -105,5 +105,26 @@
       "variant": "mrbeast_0104_beast_math_save",
       "version": 1
     }
-  ]
+  ],
+  "content_tagging": {
+    "added": "2026-12-30",
+    "account": "@mrbeasteg",
+    "cap_per_day": 6,
+    "cap_note": "Inside existing cap (clips_per_day=6, max_platform_posts_per_24h=6). No volume or genre change.",
+    "content_type": "BEAST_MOMENT",
+    "genre_note": "Existing MrBeast format kept as-is; no genre rotation/slots. Only additive features.",
+    "features": [
+      {
+        "feature_id": "price_ladder",
+        "role": "additive_feature",
+        "status": "candidate",
+        "version": 1,
+        "format": "Guess-the-price 3-rung ladder on eligible Beast clips; comment A/B/C before reveal; reveal marks correct rung.",
+        "eligibility": "Real price amount named in hook/evidence/title with price context; prize/stakes alone ineligible; never fabricate a price.",
+        "kill_switch": "PRICE_LADDER_ENABLED=0"
+      }
+    ],
+    "tagging": "Per media_id in state/ig_post_log.json context + state/experiment_ledger.jsonl: content_type, intended_content_type, feature, feature_reason, layout, layout_reason, variant, price_ladder_applied/payload, daily_test_suppressed_by, content_claim_key.",
+    "anti_duplicate": "Source reservation before processing (existing) + per-segment claim_key in state/content_claims.jsonl written BEFORE render; claimed segment skipped, never re-created."
+  }
 }
