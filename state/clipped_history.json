@@ -2787,6 +2787,46 @@
       "source_duration": 770,
       "target_clip_count": 3,
       "remaining_clips": 0
+    },
+    {
+      "source_id": "RwnN2FVaHmw",
+      "clip_video_ids": [],
+      "youtube_post_ids": [],
+      "instagram_post_ids": [
+        "6b357bb56fcef7f14c3237f6",
+        "6b357dd7efeef029ca47f884",
+        "6b357fa21ce30ac4b7238795"
+      ],
+      "tiktok_post_ids": [],
+      "platform_post_ids": [
+        "6b357bb56fcef7f14c3237f6",
+        "6b357dd7efeef029ca47f884",
+        "6b357fa21ce30ac4b7238795"
+      ],
+      "clip_windows": [
+        {
+          "start": 379.426,
+          "end": 411.411,
+          "video_id": null
+        },
+        {
+          "start": 291.506,
+          "end": 321.246,
+          "video_id": null
+        },
+        {
+          "start": 580.851,
+          "end": 610.457,
+          "video_id": null
+        }
+      ],
+      "source_title": "Last to Stop Swinging Wins $1,000,000 (Part 2)",
+      "channel": "MrBeast",
+      "date": "2026-12-30",
+      "published_at": "2026-12-30T22:08:50.225608+00:00",
+      "source_duration": 783,
+      "target_clip_count": 3,
+      "remaining_clips": 0
     }
   ],
   "attempted": [

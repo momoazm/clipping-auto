@@ -1,1 +1,4 @@
 {"claim_key": "703d3054f41becc6be94a690", "claimed_at": "2026-12-30T19:04:53.073782+00:00", "source_id": "sfv1QaRzJg8", "source_start": 746.399, "source_end": 767.459, "content_type": "BEAST_MOMENT", "feature": null, "slot_index": 0}
+{"claim_key": "8299d122521018d492e6a887", "claimed_at": "2026-12-30T21:44:42.432654+00:00", "source_id": "RwnN2FVaHmw", "source_start": 379.426, "source_end": 411.411, "content_type": "BEAST_MOMENT", "feature": null, "slot_index": 0}
+{"claim_key": "24b9eed12db5cac68ee642e7", "claimed_at": "2026-12-30T21:54:00.616028+00:00", "source_id": "RwnN2FVaHmw", "source_start": 291.506, "source_end": 321.246, "content_type": "BEAST_MOMENT", "feature": null, "slot_index": 1}
+{"claim_key": "fddce7dfd98a29f751195b60", "claimed_at": "2026-12-30T22:01:36.577557+00:00", "source_id": "RwnN2FVaHmw", "source_start": 580.851, "source_end": 610.457, "content_type": "BEAST_MOMENT", "feature": "price_ladder", "slot_index": 2}
