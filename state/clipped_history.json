@@ -2827,6 +2827,46 @@
       "source_duration": 783,
       "target_clip_count": 3,
       "remaining_clips": 0
+    },
+    {
+      "source_id": "ORUX1lHbOa8",
+      "clip_video_ids": [],
+      "youtube_post_ids": [],
+      "instagram_post_ids": [
+        "6b36ccef7dc5efb273e5a3d0",
+        "6b36cee81ce30ac4b7b44fcf",
+        "6b36d0b37dc5efb273e6d044"
+      ],
+      "tiktok_post_ids": [],
+      "platform_post_ids": [
+        "6b36ccef7dc5efb273e5a3d0",
+        "6b36cee81ce30ac4b7b44fcf",
+        "6b36d0b37dc5efb273e6d044"
+      ],
+      "clip_windows": [
+        {
+          "start": 480.473,
+          "end": 515.469,
+          "video_id": null
+        },
+        {
+          "start": 330.693,
+          "end": 355.913,
+          "video_id": null
+        },
+        {
+          "start": 572.649,
+          "end": 606.949,
+          "video_id": null
+        }
+      ],
+      "source_title": "I Opened A FREE BANK",
+      "channel": "MrBeast",
+      "date": "2026-12-31",
+      "published_at": "2026-12-31T22:04:47.854664+00:00",
+      "source_duration": 652,
+      "target_clip_count": 3,
+      "remaining_clips": 0
     }
   ],
   "attempted": [
@@ -3988,6 +4028,10 @@
     },
     {
       "source_id": "GJCMYGD3Spk",
+      "date": "2026-12-31"
+    },
+    {
+      "source_id": "X1jMMFOqxEw",
       "date": "2026-12-31"
     }
   ]
