@@ -59,11 +59,15 @@
     {
       "week": "2026-W52",
       "style": "brand"
+    },
+    {
+      "week": "2026-W53",
+      "style": "brand"
     }
   ],
   "current": {
     "week": "2026-W53",
     "style": "brand",
-    "used": false
+    "used": true
   }
 }

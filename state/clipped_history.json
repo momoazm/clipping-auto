@@ -2867,6 +2867,39 @@
       "source_duration": 652,
       "target_clip_count": 3,
       "remaining_clips": 0
+    },
+    {
+      "source_id": "HPJKxAhLw5I",
+      "clip_video_ids": [],
+      "youtube_post_ids": [],
+      "instagram_post_ids": [
+        "6b3823a3bb0f54f22dac8337",
+        "6b3826ae7dc5efb273790e7f"
+      ],
+      "tiktok_post_ids": [],
+      "platform_post_ids": [
+        "6b3823a3bb0f54f22dac8337",
+        "6b3826ae7dc5efb273790e7f"
+      ],
+      "clip_windows": [
+        {
+          "start": 244.021,
+          "end": 278.121,
+          "video_id": null
+        },
+        {
+          "start": 140.14,
+          "end": 175.72,
+          "video_id": null
+        }
+      ],
+      "source_title": "Planting 20,000,000 Trees, My Biggest Project Ever!",
+      "channel": "MrBeast",
+      "date": "2027-01-01",
+      "published_at": "2027-01-01T22:21:31.442224+00:00",
+      "source_duration": 443,
+      "target_clip_count": 2,
+      "remaining_clips": 0
     }
   ],
   "attempted": [
@@ -4036,6 +4069,18 @@
     },
     {
       "source_id": "LU_xVr4b2qM",
+      "date": "2027-01-01"
+    },
+    {
+      "source_id": "tQ4m4zD7BBA",
+      "date": "2027-01-01"
+    },
+    {
+      "source_id": "D9lVNzyhYnc",
+      "date": "2027-01-01"
+    },
+    {
+      "source_id": "jokVbbLqV_E",
       "date": "2027-01-01"
     }
   ]
