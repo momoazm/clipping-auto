@@ -15,7 +15,7 @@
     "2027-01-01": "send_dilemma",
     "2027-01-02": "voiceover_verdict",
     "2027-01-03": "guess_amount",
-    "2027-01-04": "beast_math_save"
+    "2027-01-04": "blind_rank"
   },
   "champion_features": [
     "cold-open",
@@ -27,6 +27,27 @@
     "hybrid-bands-tracked-crop"
   ],
   "champion_id": "champion-2026-12-27",
+  "content_tagging": {
+    "account": "@mrbeasteg",
+    "added": "2026-12-30",
+    "anti_duplicate": "Source reservation before processing (existing) + per-segment claim_key in state/content_claims.jsonl written BEFORE render; claimed segment skipped, never re-created.",
+    "cap_note": "Inside existing cap (clips_per_day=6, max_platform_posts_per_24h=6). No volume or genre change.",
+    "cap_per_day": 6,
+    "content_type": "BEAST_MOMENT",
+    "features": [
+      {
+        "eligibility": "Real price amount named in hook/evidence/title with price context; prize/stakes alone ineligible; never fabricate a price.",
+        "feature_id": "price_ladder",
+        "format": "Guess-the-price 3-rung ladder on eligible Beast clips; comment A/B/C before reveal; reveal marks correct rung.",
+        "kill_switch": "PRICE_LADDER_ENABLED=0",
+        "role": "additive_feature",
+        "status": "candidate",
+        "version": 1
+      }
+    ],
+    "genre_note": "Existing MrBeast format kept as-is; no genre rotation/slots. Only additive features.",
+    "tagging": "Per media_id in state/ig_post_log.json context + state/experiment_ledger.jsonl: content_type, intended_content_type, feature, feature_reason, layout, layout_reason, variant, price_ladder_applied/payload, daily_test_suppressed_by, content_claim_key."
+  },
   "features": [
     {
       "added": "2026-12-28",
@@ -53,11 +74,11 @@
       "added": "2026-12-28",
       "cooldown_until": null,
       "feature_id": "blind_rank",
-      "hook_note": "3-segment compilation + slot graphic needed",
-      "implemented": false,
+      "implemented": true,
+      "implemented_note": "single-moment ASS card, first audition 2027-01-04 (2026-12-31 slot was tagged hook-only in live code, card never shipped; 2027-01-02 audition never landed, push approval kept restarting): blind-rank THIS moment 1-5, lock before payoff + regret check; no compilation, no other-moment claims; genre BEAST_MOMENT unchanged, cap 6",
       "retired_at": null,
       "status": "candidate",
-      "variant": "mrbeast_1231_blind_rank",
+      "variant": "mrbeast_0104_blind_rank",
       "version": 1
     },
     {
@@ -75,7 +96,7 @@
       "added": "2026-12-28",
       "cooldown_until": null,
       "feature_id": "voiceover_verdict",
-      "hook_note": "AI-label risk: realistic AI audio unlabelled not recommended; needs TTS pipeline + explicit label decision + DAILY_TEST_VOICEOVER_ENABLED=1 and DAILY_TEST_AI_LABEL_ACK=1",
+      "hook_note": "GATED OFF on its 2027-01-02 calendar slot (hook-only, renders champion), unscheduled after: AI-label risk: realistic AI audio unlabelled not recommended; needs TTS pipeline + explicit label decision + DAILY_TEST_VOICEOVER_ENABLED=1 and DAILY_TEST_AI_LABEL_ACK=1 before any new date is set",
       "implemented": false,
       "retired_at": null,
       "status": "flagged_off",
@@ -97,34 +118,13 @@
       "added": "2026-12-28",
       "cooldown_until": null,
       "feature_id": "beast_math_save",
-      "hook_note": "verified figures/FX + date-stamp needed; saves invisible until Insights linked",
+      "hook_note": "hook-only, unscheduled (2027-01-04 slot goes to blind_rank audition): needs verified figures/FX at render, date-stamped on-card; saves invisible until account linked",
       "implemented": false,
       "implemented_note": "hook only",
       "retired_at": null,
       "status": "candidate",
-      "variant": "mrbeast_0104_beast_math_save",
+      "variant": "mrbeast_unscheduled_beast_math_save",
       "version": 1
     }
-  ],
-  "content_tagging": {
-    "added": "2026-12-30",
-    "account": "@mrbeasteg",
-    "cap_per_day": 6,
-    "cap_note": "Inside existing cap (clips_per_day=6, max_platform_posts_per_24h=6). No volume or genre change.",
-    "content_type": "BEAST_MOMENT",
-    "genre_note": "Existing MrBeast format kept as-is; no genre rotation/slots. Only additive features.",
-    "features": [
-      {
-        "feature_id": "price_ladder",
-        "role": "additive_feature",
-        "status": "candidate",
-        "version": 1,
-        "format": "Guess-the-price 3-rung ladder on eligible Beast clips; comment A/B/C before reveal; reveal marks correct rung.",
-        "eligibility": "Real price amount named in hook/evidence/title with price context; prize/stakes alone ineligible; never fabricate a price.",
-        "kill_switch": "PRICE_LADDER_ENABLED=0"
-      }
-    ],
-    "tagging": "Per media_id in state/ig_post_log.json context + state/experiment_ledger.jsonl: content_type, intended_content_type, feature, feature_reason, layout, layout_reason, variant, price_ladder_applied/payload, daily_test_suppressed_by, content_claim_key.",
-    "anti_duplicate": "Source reservation before processing (existing) + per-segment claim_key in state/content_claims.jsonl written BEFORE render; claimed segment skipped, never re-created."
-  }
+  ]
 }

@@ -40,7 +40,7 @@ class CalendarTest(unittest.TestCase):
             "2027-01-01": ("send_dilemma", "mrbeast_0101_send_dilemma", "fri"),
             "2027-01-02": ("voiceover_verdict", "mrbeast_0102_voiceover_verdict", "sat"),
             "2027-01-03": ("guess_amount", "mrbeast_0103_guess_amount", "sun"),
-            "2027-01-04": ("beast_math_save", "mrbeast_0104_beast_math_save", "mon"),
+            "2027-01-04": ("blind_rank", "mrbeast_0104_blind_rank", "mon"),
         }
         for date, (feature, variant, weekday) in expected.items():
             t = assign(date)
@@ -112,17 +112,21 @@ class AssignmentTest(unittest.TestCase):
         self.assertFalse(t["control_missing"])
 
     def test_voiceover_flagged_off_by_default(self):
-        t = assign("2027-01-02", slot=0)
+        # voiceover_verdict was gated OFF on its 2027-01-02 calendar slot
+        # (hook-only, renders champion) and is unscheduled after that.
+        self.assertEqual(dt.CALENDAR["2027-01-02"], "voiceover_verdict")
+        ov = {"DAILY_TEST_FEATURE": "voiceover_verdict"}
+        t = assign("2027-01-02", slot=0, env=ov)
         self.assertEqual(t["feature_id"], "voiceover_verdict")
         self.assertEqual(t["arm"], "champion")
         self.assertEqual(t["kill_switch"], "DAILY_TEST_VOICEOVER_ENABLED")
         self.assertEqual(t["feature_status"], "flagged_off")
         # One opt-in alone is not enough (AI-label ack also required).
         t = assign("2027-01-02", slot=0,
-                   env={"DAILY_TEST_VOICEOVER_ENABLED": "1"})
+                   env={**ov, "DAILY_TEST_VOICEOVER_ENABLED": "1"})
         self.assertEqual(t["arm"], "champion")
         # Both opt-ins: reaches test slot but is still hook-only this batch.
-        env = {"DAILY_TEST_VOICEOVER_ENABLED": "1",
+        env = {**ov, "DAILY_TEST_VOICEOVER_ENABLED": "1",
                "DAILY_TEST_AI_LABEL_ACK": "1"}
         t, plan = plan_for("2027-01-02", hook="Smartest move", env=env)
         self.assertEqual(t["arm"], "test")
@@ -221,11 +225,16 @@ class Day6GuessAmountTest(unittest.TestCase):
 
 
 class HookOnlyDaysTest(unittest.TestCase):
-    def test_rps_blind_rank_beast_math_render_champion(self):
-        for date in ("2026-12-30", "2026-12-31", "2027-01-04"):
+    def test_rps_beast_math_render_champion(self):
+        # blind_rank is implemented (single-moment card, 2027-01-04);
+        # see tests/test_blind_rank.py.
+        # beast_math_save is hook-only and unscheduled (2027-01-04 is
+        # blind_rank); reach it via override only.
+        for date, env in (("2026-12-30", None),
+                          ("2027-01-04", {"DAILY_TEST_FEATURE": "beast_math_save"})):
             t, plan = plan_for(date, hook="$5M Beast Games",
                                evidence="beast games $5,000,000",
-                               title="Beast Games")
+                               title="Beast Games", env=env)
             self.assertEqual(t["arm"], "test", date)
             self.assertFalse(t["implemented"], date)
             self.assertFalse(plan["applied"], date)

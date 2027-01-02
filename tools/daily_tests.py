@@ -21,11 +21,18 @@ Design (framework.md 2026-12-28 + research-mrbeast.md):
 
 Implemented in this batch (ASS card overlays via build_captions --card-json,
 plus caption-prompt override; no render_clip.py change):
-  Day 1 country_bracket, Day 4 send_dilemma, Day 6 guess_amount.
+  Day 1 country_bracket, blind_rank (single-moment card; first real
+  audition 2027-01-04 -- its 2026-12-31 slot was tagged hook-only in
+  live code, card never shipped, and its 2027-01-02 audition never
+  landed because the push approval kept restarting), Day 4 send_dilemma,
+  Day 6 guess_amount.
 Hooks only (calendar + tagging + plan stub, renders champion):
-  Day 2 rps_odds, Day 3 blind_rank, Day 5 voiceover_verdict (flagged OFF:
+  Day 2 rps_odds. beast_math_save is hook-only and UNSCHEDULED
+  (its 2027-01-04 slot goes to the blind_rank audition).
+  voiceover_verdict is flagged OFF and UNSCHEDULED (its 2027-01-02
+  calendar slot stayed gated; no card shipped that day:
   realistic AI voiceover unlabelled = not recommended; needs TTS pipeline +
-  AI-label decision first), Day 7 beast_math_save.
+  AI-label decision first; no calendar date until both gates pass).
 
 Kill switches (env; workflow wires them from repo Variables):
   DAILY_TESTS_ENABLED=0            master kill -> all champion, still tagged
@@ -69,12 +76,17 @@ FEATURES = {
                      "highest identical-copy risk (official Short footage).",
     },
     "blind_rank": {
-        "version": 1, "implemented": False, "status": "candidate",
-        "hypothesis": "Blind-rank 3 decisions (slots + regret) gives an "
-                      "arguable order to comment on.",
-        "kill_rule": "ER <0.58% or median views <90 -> single-moment clips.",
-        "hook_note": "Needs 3-segment compilation + slot graphic; source "
-                     "selection is the work. Stitching alone is immaterial.",
+        "version": 1, "implemented": True, "status": "candidate",
+        "hypothesis": "Blind-rank THIS single moment 1-5 (lock a number "
+                      "before the payoff, regret check mid-clip) gives an "
+                      "arguable number to comment and holds watch time.",
+        "kill_rule": "ER <0.58% or median views <90 -> drop; any card "
+                     "claiming unseen/other moments -> pull (honesty).",
+        "implemented_note": "Single-moment ASS card only; audition "
+                            "2027-01-04 (2026-12-31 slot tagged "
+                            "hook-only, card never shipped): "
+                            "no 3-segment compilation, no facts about "
+                            "other moments; genre stays BEAST_MOMENT.",
     },
     "send_dilemma": {
         "version": 1, "implemented": True, "status": "candidate",
@@ -91,7 +103,8 @@ FEATURES = {
         "hook_note": "FLAGGED OFF: realistic AI audio unlabelled is not "
                      "recommended (since 2026-12-02); needs TTS/ducking "
                      "pipeline + explicit AI-label decision. Do not enable "
-                     "by calendar alone.",
+                     "by calendar alone. Its 2027-01-02 slot stayed gated "
+                     "(hook-only, renders champion); unscheduled after that.",
     },
     "guess_amount": {
         "version": 1, "implemented": True, "status": "candidate",
@@ -104,7 +117,9 @@ FEATURES = {
         "hypothesis": "Save-worthy Beast Math infographic (new information) "
                       "earns saves/sends; numbers travel.",
         "kill_rule": "ER <0.58% -> revisit only after Insights linked.",
-        "hook_note": "Needs verified figures/FX at render, date-stamped "
+        "hook_note": "Hook-only, unscheduled (2027-01-04 slot goes to "
+                     "blind_rank audition). Needs verified figures/FX "
+                     "at render, date-stamped "
                      "on-card; saves invisible until account linked.",
     },
 }
@@ -114,11 +129,14 @@ FEATURES = {
 CALENDAR = {
     "2026-12-29": "country_bracket",    # Day 1, Ep.6-7 eve
     "2026-12-30": "rps_odds",           # Day 2, Ep.6-7 day (hook only)
-    "2026-12-31": "blind_rank",         # Day 3 (hook only)
+    "2026-12-31": "blind_rank",         # Day 3 (tagged; card not shipped)
     "2027-01-01": "send_dilemma",       # Day 4
-    "2027-01-02": "voiceover_verdict",  # Day 5 (flagged off, hook only)
+    "2027-01-02": "voiceover_verdict",  # Day 5 (gated OFF, hook only;
+                                        #  blind_rank audition never landed)
     "2027-01-03": "guess_amount",       # Day 6
-    "2027-01-04": "beast_math_save",    # Day 7 (hook only)
+    "2027-01-04": "blind_rank",         # Day 7: first card audition
+                                        # (beast_math_save hook-only,
+                                        #  unscheduled -- see FEATURES)
 }
 
 
@@ -247,7 +265,7 @@ def resolve_assignment(slot_index, source_id, start, env=None, date_iso=None):
     }
 
 
-# --- Day 1 / 4 / 6 card plans -------------------------------------------------
+# --- Day 1 / 3 / 4 / 6 card plans -------------------------------------------------
 # Cards are ASS events burned by build_captions.py (--card-json): text lines,
 # clip-relative start/end seconds, top margin (px in 1080x1920 PlayRes) and
 # font size. Hook banner sits at margin ~300 (persistent), captions lower
@@ -389,8 +407,70 @@ def _plan_guess_amount(treatment, hook, evidence, source_title, duration, env):
     }
 
 
+def _plan_blind_rank(treatment, hook, evidence, source_title, duration, env):
+    """Blind-rank THIS moment 1-5; honest single-clip version (2027-01-04).
+
+    The classic blind-ranking format ranks items sight-unseen across a
+    sequence. A single clip cannot do that without fabricating other
+    moments, so the commitment is reframed truthfully: lock a 1-5 rank
+    for THIS moment before the payoff/end, then a mid-clip regret check
+    ("still happy with your number?") and a closing comment prompt.
+    No other moments, scores, or rankings are claimed anywhere on card,
+    caption, or payload. Genre stays BEAST_MOMENT; this is only an
+    additive card + caption prompt on the test arm.
+    """
+    if not str(hook or "").strip() and not str(evidence or "").strip() \
+            and not str(source_title or "").strip():
+        return {"applied": False, "reason": "ineligible_no_moment_evidence"}
+    try:
+        dur = float(duration) if duration is not None else 30.0
+    except (TypeError, ValueError):
+        dur = 30.0
+    if dur < 12.0:
+        # Too short to lock a rank, sit with it, and still comment:
+        # render champion, tagged with this reason (never force the card).
+        return {"applied": False, "reason": "ineligible_short_clip"}
+    # Timeline (clip-relative, non-overlapping, inside the clip):
+    #   opening lock-in 0-4s, regret check ~55%, closing prompt last 3.5s
+    #   (closing only when it cannot collide with the regret card).
+    regret_at = min(max(4.5, dur * 0.55), dur - 3.0)
+    regret_end = min(regret_at + 3.0, dur)
+    cards = [
+        _card(["BLIND RANK THIS MOMENT",
+               "1 = BEST    5 = WORST",
+               "[1]  [2]  [3]  [4]  [5]",
+               "LOCK YOUR NUMBER NOW"],
+              0, 4.0, margin_v=720, font_size=58),
+        _card(["STILL HAPPY WITH",
+               "YOUR NUMBER?",
+               "NO CHANGING IT NOW"],
+              regret_at, regret_end, margin_v=720, font_size=60),
+    ]
+    closing_at = dur - 3.5
+    if closing_at >= regret_end + 0.5:
+        cards.append(_card(["COMMENT YOUR RANK 1-5",
+                            "DID YOU REGRET IT?"],
+                           closing_at, dur, margin_v=1080, font_size=60))
+    return {
+        "applied": True, "reason": None, "cards": cards,
+        "caption_prompt": "Blind rank this moment 1-5 (1 = best). "
+                          "Lock your number before the end - "
+                          "no changing it 👇",
+        "caption_prompt_id": "blind_rank_lock_number",
+        "payload": {"rank_scale": [1, 5], "rank_1_is": "best",
+                    "slots": [1, 2, 3, 4, 5],
+                    "single_moment": True,
+                    "compilation_applied": False,
+                    "other_moments_claimed": False,
+                    "lock_before_payoff": True,
+                    "regret_check_at_sec": round(regret_at, 2),
+                    "card_count": len(cards)},
+    }
+
+
 _PLANNERS = {
     "country_bracket": _plan_country_bracket,
+    "blind_rank": _plan_blind_rank,
     "send_dilemma": _plan_send_dilemma,
     "guess_amount": _plan_guess_amount,
 }

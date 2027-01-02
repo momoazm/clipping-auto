@@ -17,6 +17,7 @@ TMP = HERE / ".tmp"
 CONFIG = HERE / "config" / "channels.json"
 HISTORY = HERE / "state" / "clipped_history.json"
 DELIVERY_COOLDOWNS = HERE / "state" / "delivery_cooldowns.json"
+IG_POST_LOG = HERE / "state" / "ig_post_log.json"
 
 sys.path.insert(0, str(TOOLS))
 from _common import log_experiment_ledger, log_ig_post  # noqa: E402
@@ -314,7 +315,7 @@ def delivery_capacity(required_platforms, cfg, now=None):
     """Return the number of posts still safe for every required platform in this window."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     history = load_json(HISTORY, {"clipped": []})
-    counts = recent_delivery_counts(history, now=now)
+    counts = recent_delivery_counts(history, now=now, post_times=load_ig_post_times())
     limit = max(1, int(cfg.get("max_platform_posts_per_24h", 6)))
     capacities = []
     for platform in sorted(required_platforms):
@@ -381,33 +382,52 @@ def note_rate_limit(summary_dict, platform, exc):
     save_delivery_cooldown(platform, metadata)
 
 
-def recent_delivery_counts(history, now=None):
+def load_ig_post_times():
+    """post_id -> posted_at from state/ig_post_log.json (per-post truth).
+
+    History records are per SOURCE: a continuation run merges new post ids
+    into the source record and overwrites its published_at, which made the
+    rolling-24h guard re-count days-old posts as fresh (2026-12-31: two
+    Dec-29 posts re-counted at Dec-30 19:12Z filled the 6/6 budget and the
+    scheduled run quota-guarded to 0 despite only 4 real posts in window).
+    """
+    data = load_json(IG_POST_LOG, {})
+    posts = data.get("posts", []) if isinstance(data, dict) else []
+    times = {}
+    for post in posts or []:
+        if isinstance(post, dict) and post.get("post_id") and post.get("posted_at"):
+            times[str(post["post_id"])] = post["posted_at"]
+    return times
+
+
+def recent_delivery_counts(history, now=None, post_times=None):
     """Count known platform posts from the last rolling 24 hours.
 
-    Legacy history only has a date, so same-day records are conservatively treated
-    as recent. New records include published_at and platform-specific id lists.
+    Each post id counts once, at the EARLIEST time known for it:
+    record["platform_posted_at"][id] (written at publish, never
+    overwritten), the ig_post_log posted_at, then the record published_at.
+    Legacy date-only records stay conservatively recent (today/yesterday).
     """
     now = now or datetime.datetime.now(datetime.timezone.utc)
     cutoff = now - datetime.timedelta(hours=24)
-    counts = {"youtube": 0, "instagram": 0, "tiktok": 0}
+    post_times = post_times or {}
+    # platform -> {post_id: earliest known time or None for date-only recent}
+    seen = {"youtube": {}, "instagram": {}, "tiktok": {}}
     records = history.get("clipped", []) if isinstance(history, dict) else []
     for record in records:
         if not isinstance(record, dict):
             continue
         published_at = _parse_utc(record.get("published_at"))
-        if published_at is not None:
-            if published_at < cutoff:
-                continue
-        else:
-            # Date-only legacy records cannot prove their time. Keep today's and
-            # yesterday's posts in the budget until the rolling window is clear.
+        date_only_recent = False
+        if published_at is None:
             try:
                 record_date = datetime.date.fromisoformat(str(record.get("date", "")))
             except ValueError:
                 continue
             if record_date < (now.date() - datetime.timedelta(days=1)):
                 continue
-
+            date_only_recent = True
+        per_post = record.get("platform_posted_at") or {}
         youtube_ids = record.get("youtube_post_ids")
         if youtube_ids is None:
             youtube_ids = record.get("clip_video_ids", [])
@@ -420,15 +440,32 @@ def recent_delivery_counts(history, now=None):
             "tiktok": record.get("tiktok_post_ids", []),
         }
         for platform, ids in platform_ids.items():
-            counts[platform] += sum(1 for post_id in (ids or []) if post_id)
-    return counts
+            for post_id in ids or []:
+                if not post_id:
+                    continue
+                candidates = [t for t in (
+                    _parse_utc(per_post.get(str(post_id))),
+                    _parse_utc(post_times.get(str(post_id))),
+                    published_at,
+                ) if t is not None]
+                known = min(candidates) if candidates else None
+                previous = seen[platform].get(str(post_id), "absent")
+                if previous == "absent":
+                    seen[platform][str(post_id)] = known
+                elif known is not None and (previous is None or known < previous):
+                    seen[platform][str(post_id)] = known
+                # date_only_recent with no timestamp: known stays None = recent
+    return {
+        platform: sum(1 for t in ids.values() if t is None or t >= cutoff)
+        for platform, ids in seen.items()
+    }
 
 
 def delivery_budget_guard(required_platforms, requested, cfg, now=None):
     """Reserve a full run before rendering so a quota cannot create partial uploads."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     history = load_json(HISTORY, {"clipped": []})
-    counts = recent_delivery_counts(history, now=now)
+    counts = recent_delivery_counts(history, now=now, post_times=load_ig_post_times())
     limit = max(1, int(cfg.get("max_platform_posts_per_24h", 6)))
     blocked = {}
     for platform in sorted(required_platforms):
@@ -1832,6 +1869,17 @@ def main():
                 known_windows.append({"start": start, "end": end,
                                       "video_id": entry.get("video_id")})
 
+        # Per-post publish times for the rolling-24h guard: set once, never
+        # overwritten by a later continuation run (see load_ig_post_times).
+        per_post_times = dict(record.get("platform_posted_at") or {})
+        stamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        for entry in successful_entries:
+            for post_id in (entry.get("video_id"),
+                            entry.get("instagram_media_id"),
+                            entry.get("tiktok_publish_id")):
+                if post_id:
+                    per_post_times.setdefault(str(post_id), stamp)
+        record["platform_posted_at"] = per_post_times
         record.update({
             "source_title": src_title,
             "channel": src.get("channel") or record.get("channel") or "MrBeast",
